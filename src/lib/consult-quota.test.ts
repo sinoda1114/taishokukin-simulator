@@ -63,7 +63,7 @@ describe("createQuotaRules", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL, init?: RequestInit) => {
-        expect(String(url).startsWith("https://example-upstash.invalid")).toBe(true);
+        expect(new URL(String(url)).host).toBe("example-upstash.invalid");
         sent.push(String(init?.body));
         return new Response(JSON.stringify({ error: "ERR test outage" }), {
           status: 500,

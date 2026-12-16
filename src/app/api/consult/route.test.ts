@@ -144,7 +144,7 @@ describe("POST /api/consult", () => {
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://route-test-upstash.invalid");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "upstash-test-token");
     const other = vi.fn(async (url: string) => {
-      if (url.startsWith("https://route-test-upstash.invalid")) {
+      if (new URL(url).host === "route-test-upstash.invalid") {
         return new Response(JSON.stringify({ error: "ERR outage" }), { status: 500 });
       }
       return new Response("{}");
@@ -153,7 +153,7 @@ describe("POST /api/consult", () => {
     const response = await POST(request({ ...validBody, turnstileToken: "token" }, { "x-real-ip": "203.0.113.10" }));
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: CONSULT_UNAVAILABLE });
-    expect(other.mock.calls.every(([url]) => url.startsWith("https://route-test-upstash.invalid"))).toBe(true);
+    expect(other.mock.calls.every(([url]) => new URL(url).host === "route-test-upstash.invalid")).toBe(true);
   });
 
   it("skips Turnstile and the rate limit off Vercel", async () => {
