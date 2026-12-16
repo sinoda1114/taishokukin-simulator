@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/consult/route";
-import { CONSULT_FAILED, CONSULT_UNAVAILABLE, CONSULT_VERIFY_FAILED } from "@/lib/consult-copy";
+import { CONSULT_CHECK_REQUIRED, CONSULT_FAILED, CONSULT_UNAVAILABLE, CONSULT_VERIFY_FAILED } from "@/lib/consult-copy";
+import { passPayload, signPassCookie } from "@/test/consult-pass";
 import { TURNSTILE_FAIL_SECRET, TURNSTILE_PASS_SECRET, stubSiteverify } from "@/test/turnstile";
 import {
   TEST_ACCESS_TOKEN,
@@ -51,6 +52,15 @@ function stubReply() {
     "fetch",
     vi.fn(async () => vertexReply("画面の合計税額を説明します。")),
   );
+}
+
+/** Answers an Upstash REST pipeline with [remaining, effectiveLimit] for each limiter script, read as "allowed". */
+function upstashAllow(init?: RequestInit): Response {
+  const commands = JSON.parse(String(init?.body)) as unknown[];
+  return new Response(JSON.stringify(commands.map(() => ({ result: [5, 8] }))), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 const validBody = {
@@ -292,6 +302,55 @@ describe("POST /api/consult", () => {
       const response = await POST(request(validBody, { "x-real-ip": "203.0.113.10" }));
       expect(response.status).toBe(200);
     }
+  });
+
+  it("sets an HttpOnly pass cookie after Turnstile passes, then answers the next message without Turnstile", async () => {
+    stubVertexEnv();
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", TURNSTILE_PASS_SECRET);
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://route-test-upstash.invalid");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "upstash-test-token");
+    const other = vi.fn(async (url: string, init?: RequestInit) => {
+      if (new URL(url).host === "route-test-upstash.invalid") return upstashAllow(init);
+      return vertexReply("画面の合計税額を説明します。");
+    });
+    const { calls } = stubSiteverify(other);
+    const upstashCalls = () => other.mock.calls.filter(([url]) => new URL(url).host === "route-test-upstash.invalid").length;
+
+    const first = await POST(request({ ...validBody, turnstileToken: "token" }, { "x-real-ip": "203.0.113.20" }));
+    expect(first.status).toBe(200);
+    const setCookie = first.headers.get("set-cookie") ?? "";
+    const attributes = setCookie.split(";").map((part) => part.trim().toLowerCase());
+    expect(setCookie).toMatch(/^taishoku_pass=[\w-]+\.[\w-]+;/);
+    expect(attributes).toEqual(
+      expect.arrayContaining(["path=/api/consult", "max-age=1800", "httponly", "secure", "samesite=strict"]),
+    );
+    expect(calls).toHaveLength(1);
+    const quotaChecksAfterFirst = upstashCalls();
+    expect(quotaChecksAfterFirst).toBeGreaterThan(0);
+
+    const cookie = setCookie.split(";")[0] ?? "";
+    const second = await POST(request(validBody, { "x-real-ip": "203.0.113.20", cookie }));
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual({ reply: "画面の合計税額を説明します。" });
+    expect(second.headers.get("set-cookie")).toBeNull();
+    expect(calls).toHaveLength(1);
+    expect(upstashCalls()).toBeGreaterThan(quotaChecksAfterFirst);
+  });
+
+  it("asks the client to show Turnstile again when the pass has expired", async () => {
+    stubVertexEnv();
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", TURNSTILE_PASS_SECRET);
+    const gemini = vi.fn(async () => new Response("{}"));
+    const { calls } = stubSiteverify(gemini);
+    const expired = await signPassCookie(TURNSTILE_PASS_SECRET, passPayload(-1));
+    const response = await POST(request(validBody, { cookie: `taishoku_pass=${expired}` }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: CONSULT_CHECK_REQUIRED, code: "turnstile_required" });
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(calls).toHaveLength(0);
+    expect(gemini).not.toHaveBeenCalled();
   });
 
   it("rejects a body that is not the screen summary", async () => {

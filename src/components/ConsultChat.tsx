@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Modal, Stack, Text, Textarea } from "@mantine/core";
 import {
   CONSULT_FAILED,
@@ -30,45 +30,69 @@ export function ConsultChat({
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [turns, setTurns] = useState<ConsultTurn[]>([]);
+  const [needsCheck, setNeedsCheck] = useState(true);
+  const [retryTurns, setRetryTurns] = useState<ConsultTurn[] | null>(null);
   const turnstile = useTurnstile(TURNSTILE_SITE_KEY);
-  const waitingForCheck = turnstile.required && turnstile.token === "";
+  const { reset: resetTurnstile } = turnstile;
+  const showCheck = turnstile.required && needsCheck;
+  const waitingForCheck = showCheck && turnstile.token === "";
 
-  async function send() {
+  const post = useCallback(
+    async (next: ConsultTurn[], token: string, canRetry: boolean) => {
+      const answer = (text: string) => setTurns((prev) => [...prev, createConsultTurn("assistant", text)]);
+      setPending(true);
+      try {
+        const response = await fetch("/api/consult", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            summary,
+            messages: consultWireMessages(next),
+            ...(token ? { turnstileToken: token } : {}),
+          }),
+        });
+        const body: unknown = await response.json().catch(() => ({}));
+        if (response.status === 403) {
+          setNeedsCheck(true);
+          resetTurnstile();
+          if (canRetry && readConsultField(body, "code") === "turnstile_required") {
+            setRetryTurns(next);
+            return;
+          }
+        } else if (response.status !== 400) {
+          setNeedsCheck(false);
+        }
+        const error = readConsultField(body, "error");
+        const reply = readConsultField(body, "reply");
+        if (error === CONSULT_UNAVAILABLE) {
+          answer(CONSULT_UNAVAILABLE);
+          return;
+        }
+        const safeError = error.length > 0 && error.length <= 80 && !error.includes("\n") ? error : "";
+        answer(response.ok && reply ? reply : safeError || CONSULT_FAILED);
+      } catch {
+        answer(CONSULT_FAILED);
+        resetTurnstile();
+      } finally {
+        setPending(false);
+      }
+    },
+    [summary, resetTurnstile],
+  );
+
+  useEffect(() => {
+    if (!retryTurns || !turnstile.token || pending) return;
+    setRetryTurns(null);
+    void post(retryTurns, turnstile.token, false);
+  }, [retryTurns, turnstile.token, pending, post]);
+
+  function send() {
     const text = draft.trim();
-    if (!text || pending || waitingForCheck) return;
+    if (!text || pending || waitingForCheck || retryTurns) return;
     const next = trimConsultMessages([...turns, createConsultTurn("user", text)]);
     setTurns(next);
     setDraft("");
-    setPending(true);
-    try {
-      const response = await fetch("/api/consult", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          summary,
-          messages: consultWireMessages(next),
-          ...(turnstile.token ? { turnstileToken: turnstile.token } : {}),
-        }),
-      });
-      const body: unknown = await response.json().catch(() => ({}));
-      const error = readConsultField(body, "error");
-      const reply = readConsultField(body, "reply");
-      if (error === CONSULT_UNAVAILABLE) {
-        setTurns((prev) => [...prev, createConsultTurn("assistant", CONSULT_UNAVAILABLE)]);
-        return;
-      }
-      const safeError = error.length > 0 && error.length <= 80 && !error.includes("\n") ? error : "";
-      if (!response.ok || !reply) {
-        setTurns((prev) => [...prev, createConsultTurn("assistant", safeError || CONSULT_FAILED)]);
-        return;
-      }
-      setTurns((prev) => [...prev, createConsultTurn("assistant", reply)]);
-    } catch {
-      setTurns((prev) => [...prev, createConsultTurn("assistant", CONSULT_FAILED)]);
-    } finally {
-      setPending(false);
-      turnstile.reset();
-    }
+    void post(next, showCheck ? turnstile.token : "", true);
   }
 
   return (
@@ -131,12 +155,17 @@ export function ConsultChat({
             maxLength={CONSULT_TURN_MAX_LENGTH.user}
             disabled={pending}
           />
-          {turnstile.required ? <div ref={turnstile.ref} className="consult-turnstile" /> : null}
+          {showCheck ? <div ref={turnstile.ref} className="consult-turnstile" /> : null}
+          {retryTurns ? (
+            <Text size="sm" c="var(--ink-muted)">
+              確認が済むと、さきほどの相談を送り直します。
+            </Text>
+          ) : null}
           <button
             type="button"
             className="consult-send"
-            onClick={() => void send()}
-            disabled={pending || waitingForCheck || draft.trim() === ""}
+            onClick={send}
+            disabled={pending || waitingForCheck || retryTurns !== null || draft.trim() === ""}
           >
             {pending ? "送っています" : waitingForCheck ? "確認を待っています" : "送る"}
           </button>
