@@ -17,6 +17,8 @@ export type QuotaRule = {
 export type UpstashConfig = { url: string; token: string };
 export type ConsultEnv = Readonly<Record<string, string | undefined>>;
 
+type RatelimitConfig = ConstructorParameters<typeof Ratelimit>[0];
+
 const KEY_PREFIX = "taishoku:consult";
 const APP_IDENTIFIER = "all";
 const REDIS_TIMEOUT_MS = 3000;
@@ -34,10 +36,18 @@ export function createQuotaRules(config: UpstashConfig): QuotaRule[] {
     retry: { retries: 1 },
     signal: () => AbortSignal.timeout(REDIS_TIMEOUT_MS),
   });
-  const limiter = (name: string, window: ReturnType<typeof Ratelimit.fixedWindow>) =>
-    new Ratelimit({ redis, limiter: window, prefix: `${KEY_PREFIX}:${name}`, timeout: 0, analytics: false });
+  const limiter = (name: string, window: RatelimitConfig["limiter"], ephemeralCache?: false) =>
+    new Ratelimit({
+      redis,
+      limiter: window,
+      prefix: `${KEY_PREFIX}:${name}`,
+      timeout: 0,
+      analytics: false,
+      ...(ephemeralCache === false ? { ephemeralCache } : {}),
+    });
   return [
-    { limiter: limiter("ip-minute", Ratelimit.slidingWindow(8, "60 s")), scope: "ip", denial: "busy" },
+    // The local deny cache holds a denial until the fixed window ends, which outlasts a sliding window's real reopening.
+    { limiter: limiter("ip-minute", Ratelimit.slidingWindow(8, "60 s"), false), scope: "ip", denial: "busy" },
     { limiter: limiter("ip-day", Ratelimit.fixedWindow(30, "1 d")), scope: "ip", denial: "daily" },
     { limiter: limiter("app-day", Ratelimit.fixedWindow(300, "1 d")), scope: "app", denial: "daily" },
   ];

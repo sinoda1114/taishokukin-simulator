@@ -18,14 +18,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "入力が不正です" }, { status: 400 });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    return NextResponse.json({ error: CONSULT_UNAVAILABLE }, { status: 503 });
-  }
-
   const denial = await guardConsult({ turnstileToken: payload.turnstileToken, headers: request.headers });
   if (denial) {
     return NextResponse.json({ error: denial.error }, { status: denial.status });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return NextResponse.json({ error: CONSULT_UNAVAILABLE }, { status: 503 });
   }
 
   try {

@@ -82,7 +82,12 @@ export function useTurnstile(siteKey: string) {
 
   const reset = useCallback(() => {
     setToken("");
-    if (widgetId) window.turnstile?.reset(widgetId);
+    if (!widgetId) return;
+    try {
+      window.turnstile?.reset(widgetId);
+    } catch {
+      // The widget was removed (dialog closed mid-request); reopening renders a fresh one.
+    }
   }, [widgetId]);
 
   return { ref: setElement, token, reset, required: siteKey !== "" };

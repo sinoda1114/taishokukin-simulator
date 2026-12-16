@@ -66,8 +66,8 @@ export function ConsultChat({
     } catch {
       setTurns((prev) => [...prev, createConsultTurn("assistant", CONSULT_FAILED)]);
     } finally {
-      turnstile.reset();
       setPending(false);
+      turnstile.reset();
     }
   }
 
