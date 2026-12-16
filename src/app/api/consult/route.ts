@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { CONSULT_FAILED, CONSULT_UNAVAILABLE } from "@/lib/consult-copy";
-import { parseConsultPayload, requestGeminiReply } from "@/lib/consult-gemini";
+import { parseConsultPayload, readVertexConfig, requestGeminiReply } from "@/lib/consult-gemini";
 import { guardConsult } from "@/lib/consult-guard";
 
 export async function POST(request: Request) {
@@ -23,13 +23,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: denial.error }, { status: denial.status });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  const vertex = readVertexConfig(process.env);
+  if (!vertex) {
     return NextResponse.json({ error: CONSULT_UNAVAILABLE }, { status: 503 });
   }
 
   try {
-    const reply = await requestGeminiReply(apiKey, payload);
+    const reply = await requestGeminiReply(vertex, payload);
     return NextResponse.json({ reply });
   } catch {
     return NextResponse.json({ error: CONSULT_FAILED }, { status: 502 });
