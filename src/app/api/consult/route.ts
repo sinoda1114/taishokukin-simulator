@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { CONSULT_BUSY, CONSULT_FAILED, CONSULT_UNAVAILABLE } from "@/lib/consult-copy";
-import { consultSlotKey, parseConsultPayload, requestGeminiReply, takeConsultSlot } from "@/lib/consult-gemini";
+import { CONSULT_FAILED, CONSULT_UNAVAILABLE } from "@/lib/consult-copy";
+import { parseConsultPayload, requestGeminiReply } from "@/lib/consult-gemini";
+import { guardConsult } from "@/lib/consult-guard";
 
 export async function POST(request: Request) {
   let raw: unknown;
@@ -17,13 +18,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "入力が不正です" }, { status: 400 });
   }
 
+  const denial = await guardConsult({ turnstileToken: payload.turnstileToken, headers: request.headers });
+  if (denial) {
+    return NextResponse.json({ error: denial.error }, { status: denial.status });
+  }
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json({ error: CONSULT_UNAVAILABLE }, { status: 503 });
-  }
-
-  if (!takeConsultSlot(consultSlotKey(request.headers.get("x-real-ip")), Date.now())) {
-    return NextResponse.json({ error: CONSULT_BUSY }, { status: 429 });
   }
 
   try {

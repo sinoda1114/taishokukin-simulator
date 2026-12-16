@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Modal, Stack, Text, Textarea } from "@mantine/core";
 import {
   CONSULT_FAILED,
+  CONSULT_TURN_MAX_LENGTH,
   CONSULT_UNAVAILABLE,
   consultWireMessages,
   createConsultTurn,
@@ -11,6 +12,9 @@ import {
   trimConsultMessages,
   type ConsultTurn,
 } from "@/lib/consult-copy";
+import { useTurnstile } from "./useTurnstile";
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
 export function ConsultChat({
   open,
@@ -26,10 +30,12 @@ export function ConsultChat({
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [turns, setTurns] = useState<ConsultTurn[]>([]);
+  const turnstile = useTurnstile(TURNSTILE_SITE_KEY);
+  const waitingForCheck = turnstile.required && turnstile.token === "";
 
   async function send() {
     const text = draft.trim();
-    if (!text || pending) return;
+    if (!text || pending || waitingForCheck) return;
     const next = trimConsultMessages([...turns, createConsultTurn("user", text)]);
     setTurns(next);
     setDraft("");
@@ -38,7 +44,11 @@ export function ConsultChat({
       const response = await fetch("/api/consult", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ summary, messages: consultWireMessages(next) }),
+        body: JSON.stringify({
+          summary,
+          messages: consultWireMessages(next),
+          ...(turnstile.token ? { turnstileToken: turnstile.token } : {}),
+        }),
       });
       const body: unknown = await response.json().catch(() => ({}));
       const error = readConsultField(body, "error");
@@ -57,6 +67,7 @@ export function ConsultChat({
       setTurns((prev) => [...prev, createConsultTurn("assistant", CONSULT_FAILED)]);
     } finally {
       setPending(false);
+      turnstile.reset();
     }
   }
 
@@ -117,16 +128,17 @@ export function ConsultChat({
             value={draft}
             onChange={(event) => setDraft(event.currentTarget.value)}
             minRows={3}
-            maxLength={2000}
+            maxLength={CONSULT_TURN_MAX_LENGTH.user}
             disabled={pending}
           />
+          {turnstile.required ? <div ref={turnstile.ref} className="consult-turnstile" /> : null}
           <button
             type="button"
             className="consult-send"
             onClick={() => void send()}
-            disabled={pending || draft.trim() === ""}
+            disabled={pending || waitingForCheck || draft.trim() === ""}
           >
-            {pending ? "送っています" : "送る"}
+            {pending ? "送っています" : waitingForCheck ? "確認を待っています" : "送る"}
           </button>
         </Stack>
       </Modal>
