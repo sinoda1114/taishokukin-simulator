@@ -4,10 +4,10 @@ import { z } from "zod";
 import { CONSULT_MAX_MESSAGES, CONSULT_TURN_MAX_LENGTH, trimConsultMessages } from "@/lib/consult-copy";
 
 /**
- * Stable text model, served through Vertex AI publisher models.
- * https://ai.google.dev/gemini-api/docs/models (updated 2026-09-24)
+ * Cheapest GA text model on Vertex AI. Served only from the `global` location
+ * (asia-northeast1 returns 404 as of 2026-12-16), so GCP_VERTEX_LOCATION must stay `global`.
  */
-export const GEMINI_MODEL_ID = "gemini-3.8-flash";
+export const GEMINI_MODEL_ID = "gemini-3.1-flash-lite";
 
 const CONSULT_REPLY_MAX_CHARS = 800;
 const CONSULT_MAX_OUTPUT_TOKENS = 2048;
