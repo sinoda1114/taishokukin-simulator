@@ -59,7 +59,7 @@ export function ConsultChat({
             setRetryTurns(next);
             return;
           }
-        } else {
+        } else if (response.status !== 400) {
           setNeedsCheck(false);
         }
         const error = readConsultField(body, "error");
