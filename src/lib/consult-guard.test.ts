@@ -75,9 +75,12 @@ describe("guardConsult", () => {
 
   it("rejects a missing token before asking Cloudflare", async () => {
     const { calls } = stubSiteverify();
-    const result = await guardConsult({ turnstileToken: undefined, headers }, deps(onVercel));
+    const seen: string[] = [];
+    const guard = deps(onVercel, [rule("app", "daily", allow, seen)]);
+    const result = await guardConsult({ turnstileToken: undefined, headers }, guard);
     expect(result).toEqual({ status: 403, error: CONSULT_VERIFY_FAILED });
     expect(calls).toHaveLength(0);
+    expect(seen).toEqual([]);
   });
 
   it("rejects a token Cloudflare refuses and never touches the quota", async () => {

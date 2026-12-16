@@ -156,6 +156,20 @@ describe("POST /api/consult", () => {
     expect(other.mock.calls.every(([url]) => new URL(url).host === "route-test-upstash.invalid")).toBe(true);
   });
 
+  it("rejects an invalid body on Vercel before Turnstile or any quota", async () => {
+    process.env.GEMINI_API_KEY = "test-only";
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", TURNSTILE_PASS_SECRET);
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://route-test-upstash.invalid");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "upstash-test-token");
+    const other = vi.fn(async () => new Response("{}"));
+    const { calls } = stubSiteverify(other);
+    const response = await POST(request({ summary: "", messages: [], turnstileToken: "token" }));
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
+    expect(other).not.toHaveBeenCalled();
+  });
+
   it("skips Turnstile and the rate limit off Vercel", async () => {
     process.env.GEMINI_API_KEY = "test-only";
     vi.stubEnv("VERCEL_ENV", "");

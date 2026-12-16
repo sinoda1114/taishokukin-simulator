@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createQuotaRules, readUpstashConfig, takeConsultQuota, type QuotaRule } from "@/lib/consult-quota";
+import {
+  createQuotaRules,
+  quotaIpKey,
+  readUpstashConfig,
+  takeConsultQuota,
+  type QuotaRule,
+} from "@/lib/consult-quota";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -54,6 +60,31 @@ describe("takeConsultQuota", () => {
     );
     expect(verdict).toBe("daily");
     expect(seen).toEqual(["ip:203.0.113.5", "ip:203.0.113.5", "app:all"]);
+  });
+});
+
+describe("quotaIpKey", () => {
+  it("keys IPv6 clients on their /64 and leaves IPv4 whole", () => {
+    expect(quotaIpKey("203.0.113.5")).toBe("203.0.113.5");
+    expect(quotaIpKey("2001:db8:abcd:12:1:2:3:4")).toBe("2001:db8:abcd:12::/64");
+    expect(quotaIpKey("2001:0DB8:ABCD:0012:ffff::1")).toBe("2001:db8:abcd:12::/64");
+    expect(quotaIpKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(quotaIpKey("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+    expect(quotaIpKey("::ffff:203.0.113.5")).toBe("203.0.113.5");
+    expect(quotaIpKey("unknown")).toBe("unknown");
+  });
+
+  it("puts two addresses from one IPv6 /64 in the same per-IP bucket", async () => {
+    const seen: string[] = [];
+    const rules = [fakeRule("ip", "busy", true, seen), fakeRule("app", "daily", true, seen)];
+    await takeConsultQuota(rules, "2001:db8:abcd:12::a");
+    await takeConsultQuota(rules, "2001:db8:abcd:12:ffff:ffff:ffff:ffff");
+    expect(seen).toEqual([
+      "ip:2001:db8:abcd:12::/64",
+      "app:all",
+      "ip:2001:db8:abcd:12::/64",
+      "app:all",
+    ]);
   });
 });
 
