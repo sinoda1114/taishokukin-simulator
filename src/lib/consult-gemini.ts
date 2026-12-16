@@ -158,11 +158,16 @@ export function readGeminiReply(payload: unknown): string {
 }
 
 const LOG_TEXT_MAX = 300;
+const AUTH_TIMEOUT_MS = 10_000;
+const GENERATE_TIMEOUT_MS = 20_000;
 
-function redactForLog(text: string): string {
-  return text
+/** Google's own error text is ASCII; the summary and the user's turns are Japanese, so non-ASCII runs are dropped too. */
+function redactForLog(text: string, userTexts: readonly string[] = []): string {
+  const scrubbed = userTexts.reduce((acc, userText) => acc.split(userText).join("[user]"), text);
+  return scrubbed
     .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[jwt]")
     .replace(/ya29\.[\w.-]+/g, "[token]")
+    .replace(/[^\x20-\x7e]+/g, "[…]")
     .slice(0, LOG_TEXT_MAX);
 }
 
@@ -177,13 +182,16 @@ function describeError(error: unknown): Record<string, unknown> {
   return { name: error.name, status, message: redactForLog(error.message) };
 }
 
-async function readGoogleError(response: Response): Promise<{ status?: string; message?: string }> {
+async function readGoogleError(
+  response: Response,
+  userTexts: readonly string[],
+): Promise<{ status?: string; message?: string }> {
   const text = await response.text().catch(() => "");
   try {
     const error = (JSON.parse(text) as { error?: { status?: unknown; message?: unknown } }).error;
     return {
       status: typeof error?.status === "string" ? error.status : undefined,
-      message: typeof error?.message === "string" ? redactForLog(error.message) : undefined,
+      message: typeof error?.message === "string" ? redactForLog(error.message, userTexts) : undefined,
     };
   } catch {
     return {};
@@ -212,9 +220,21 @@ function vertexAuthClient(config: VertexConfig) {
   return cachedAuth.client;
 }
 
+async function withTimeout<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchVertexAccessToken(config: VertexConfig): Promise<string> {
   try {
-    const { token } = await vertexAuthClient(config).getAccessToken();
+    const { token } = await withTimeout(vertexAuthClient(config).getAccessToken(), AUTH_TIMEOUT_MS, "token exchange");
     if (!token) throw new Error("no access token returned");
     return token;
   } catch (error) {
@@ -234,20 +254,20 @@ export async function requestGeminiReply(config: VertexConfig, payload: ConsultP
       },
       body: JSON.stringify(buildGeminiRequest(payload)),
       cache: "no-store",
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
     });
   } catch (error) {
     return failUpstream("generateContent", describeError(error));
   }
   if (!response.ok) {
-    const google = await readGoogleError(response);
+    const google = await readGoogleError(response, [payload.summary, ...payload.messages.map((message) => message.text)]);
     return failUpstream("generateContent", { status: response.status, googleStatus: google.status, googleMessage: google.message });
   }
   let body: unknown;
   try {
     body = await response.json();
-  } catch (error) {
-    return failUpstream("reply", describeError(error));
+  } catch {
+    return failUpstream("reply", { reason: "response body is not JSON" });
   }
   try {
     return readGeminiReply(body);

@@ -149,6 +149,48 @@ describe("POST /api/consult", () => {
     expect(logged).not.toContain("この数字は何ですか");
   });
 
+  it("keeps the user's words out of the log when Google echoes them back", async () => {
+    stubVertexEnv();
+    const error = silenceErrors();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(
+          { error: { code: 400, status: "INVALID_ARGUMENT", message: "Blocked input: この数字は何ですか (合計税額: 1,861,869円)" } },
+          400,
+        ),
+      ),
+    );
+    const response = await POST(request(validBody));
+    expect(response.status).toBe(502);
+    const logged = JSON.stringify(error.mock.calls);
+    expect(logged).toContain("INVALID_ARGUMENT");
+    expect(logged).toContain("Blocked input");
+    expect(logged).not.toContain("この数字は何ですか");
+    expect(logged).not.toContain("合計税額");
+    expect(logged).not.toContain("1,861,869");
+  });
+
+  it("gives up on a token exchange that never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      stubVertexEnv();
+      const error = silenceErrors();
+      stubTokenExchange(() => new Promise<string>(() => {}));
+      const vertex = vi.fn(async () => vertexReply("届かない"));
+      vi.stubGlobal("fetch", vertex);
+      const pending = POST(request(validBody));
+      await vi.advanceTimersByTimeAsync(10_000);
+      const response = await pending;
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ error: CONSULT_FAILED });
+      expect(vertex).not.toHaveBeenCalled();
+      expect(JSON.stringify(error.mock.calls)).toContain("timed out");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("hides a failed token exchange from the user and logs it without the OIDC token", async () => {
     stubVertexEnv();
     const error = silenceErrors();
