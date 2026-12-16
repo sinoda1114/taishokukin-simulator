@@ -3,11 +3,12 @@ export const CONSULT_FAILED = "返答を受け取れませんでした";
 export const CONSULT_BUSY = "しばらくしてからもう一度送ってください";
 export const CONSULT_DAILY_LIMIT = "今日の相談の上限に達しました。明日もう一度送ってください";
 export const CONSULT_VERIFY_FAILED = "送信の確認が取れませんでした。もう一度送ってください";
+export const CONSULT_CHECK_REQUIRED = "送る前の確認が必要です。確認のあと、もう一度送ってください";
 
 export const CONSULT_MAX_MESSAGES = 16;
 export const CONSULT_TURN_MAX_LENGTH = { user: 2000, assistant: 4000 } as const;
 
-export function readConsultField(body: unknown, key: "error" | "reply"): string {
+export function readConsultField(body: unknown, key: "error" | "reply" | "code"): string {
   if (body === null || typeof body !== "object" || !(key in body)) return "";
   const value = (body as Record<string, unknown>)[key];
   return typeof value === "string" ? value : "";

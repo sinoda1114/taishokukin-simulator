@@ -18,14 +18,14 @@ const payload = parseConsultPayload({
 
 describe("consult gemini request", () => {
   it("pins the stable model and calls the Vertex AI publisher endpoint", () => {
-    expect(GEMINI_MODEL_ID).toBe("gemini-3.8-flash");
+    expect(GEMINI_MODEL_ID).toBe("gemini-3.1-flash-lite");
     const config = readVertexConfig(VERTEX_TEST_ENV);
     if (!config) throw new Error("test env rejected");
     expect(vertexGenerateUrl(config)).toBe(
-      "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
+      "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent",
     );
     expect(vertexGenerateUrl({ ...config, location: "asia-northeast1" })).toBe(
-      "https://asia-northeast1-aiplatform.googleapis.com/v1/projects/test-project/locations/asia-northeast1/publishers/google/models/gemini-3.8-flash:generateContent",
+      "https://asia-northeast1-aiplatform.googleapis.com/v1/projects/test-project/locations/asia-northeast1/publishers/google/models/gemini-3.1-flash-lite:generateContent",
     );
   });
 

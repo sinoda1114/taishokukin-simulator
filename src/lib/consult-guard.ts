@@ -1,11 +1,14 @@
 import {
   CONSULT_BUSY,
+  CONSULT_CHECK_REQUIRED,
   CONSULT_DAILY_LIMIT,
   CONSULT_UNAVAILABLE,
   CONSULT_VERIFY_FAILED,
 } from "@/lib/consult-copy";
+import { isValidConsultPass, issueConsultPass, readConsultPassCookie } from "@/lib/consult-pass";
 import {
   createQuotaRules,
+  quotaIpKey,
   readUpstashConfig,
   takeConsultQuota,
   type ConsultEnv,
@@ -13,7 +16,10 @@ import {
   type UpstashConfig,
 } from "@/lib/consult-quota";
 
-export type ConsultDenial = { status: 403 | 429 | 503; error: string };
+export type ConsultDenial = { status: 403 | 429 | 503; error: string; code?: "turnstile_required" };
+
+/** `issuedPass` is a fresh pass cookie value whenever this request just passed siteverify, even if a later check denies it. */
+export type ConsultGuardResult = { denial: ConsultDenial | null; issuedPass: string | null };
 
 export type ConsultGuardDeps = {
   env: ConsultEnv;
@@ -61,23 +67,21 @@ async function verifyTurnstile(secret: string, token: string, ip: string): Promi
   }
 }
 
-/**
- * Turnstile, then the durable quota. Both are enforced whenever the app runs on Vercel
- * (production or preview) and fail closed there; local dev and tests skip them.
- */
-export async function guardConsult(
-  input: { turnstileToken: string | undefined; headers: Headers },
-  deps: ConsultGuardDeps = defaultDeps(),
-): Promise<ConsultDenial | null> {
-  if (!deps.env.VERCEL_ENV?.trim()) return null;
-
-  const ip = consultClientIp(input.headers);
-  const secret = deps.env.TURNSTILE_SECRET_KEY?.trim();
-  if (!secret) return UNAVAILABLE;
-  if (!input.turnstileToken || !(await verifyTurnstile(secret, input.turnstileToken, ip))) {
-    return { status: 403, error: CONSULT_VERIFY_FAILED };
+async function checkHuman(secret: string, input: ConsultGuardInput, ip: string): Promise<ConsultGuardResult> {
+  const ipKey = quotaIpKey(ip);
+  if (await isValidConsultPass(secret, readConsultPassCookie(input.headers), ipKey)) {
+    return { denial: null, issuedPass: null };
   }
+  if (!input.turnstileToken) {
+    return { denial: { status: 403, error: CONSULT_CHECK_REQUIRED, code: "turnstile_required" }, issuedPass: null };
+  }
+  if (!(await verifyTurnstile(secret, input.turnstileToken, ip))) {
+    return { denial: { status: 403, error: CONSULT_VERIFY_FAILED }, issuedPass: null };
+  }
+  return { denial: null, issuedPass: await issueConsultPass(secret, ipKey) };
+}
 
+async function checkQuota(deps: ConsultGuardDeps, ip: string): Promise<ConsultDenial | null> {
   const config = readUpstashConfig(deps.env);
   if (!config) return UNAVAILABLE;
   try {
@@ -88,4 +92,25 @@ export async function guardConsult(
   } catch {
     return UNAVAILABLE;
   }
+}
+
+export type ConsultGuardInput = { turnstileToken: string | undefined; headers: Headers };
+
+/**
+ * Turnstile (or a pass cookie from an earlier Turnstile success), then the durable quota on every request.
+ * Both are enforced whenever the app runs on Vercel (production or preview) and fail closed there;
+ * local dev and tests skip them.
+ */
+export async function guardConsult(
+  input: ConsultGuardInput,
+  deps: ConsultGuardDeps = defaultDeps(),
+): Promise<ConsultGuardResult> {
+  if (!deps.env.VERCEL_ENV?.trim()) return { denial: null, issuedPass: null };
+
+  const ip = consultClientIp(input.headers);
+  const secret = deps.env.TURNSTILE_SECRET_KEY?.trim();
+  if (!secret) return { denial: UNAVAILABLE, issuedPass: null };
+  const human = await checkHuman(secret, input, ip);
+  if (human.denial) return human;
+  return { denial: await checkQuota(deps, ip), issuedPass: human.issuedPass };
 }
