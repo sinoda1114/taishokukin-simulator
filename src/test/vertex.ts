@@ -13,7 +13,7 @@ export const VERTEX_TEST_ENV = {
 export const TEST_OIDC_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl";
 export const TEST_ACCESS_TOKEN = "ya29.test-service-account-token";
 export const VERTEX_URL =
-  "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent";
+  "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent";
 
 export function stubVertexEnv() {
   for (const [name, value] of Object.entries(VERTEX_TEST_ENV)) vi.stubEnv(name, value);
