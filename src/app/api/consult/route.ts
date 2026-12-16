@@ -1,6 +1,25 @@
 import { NextResponse } from "next/server";
-import { CONSULT_BUSY, CONSULT_FAILED, CONSULT_UNAVAILABLE } from "@/lib/consult-copy";
-import { consultSlotKey, parseConsultPayload, requestGeminiReply, takeConsultSlot } from "@/lib/consult-gemini";
+import { CONSULT_FAILED, CONSULT_UNAVAILABLE } from "@/lib/consult-copy";
+import { parseConsultPayload, readVertexConfig, requestGeminiReply } from "@/lib/consult-gemini";
+import { guardConsult, type ConsultDenial } from "@/lib/consult-guard";
+import { CONSULT_PASS_COOKIE, CONSULT_PASS_PATH, CONSULT_PASS_TTL_SECONDS } from "@/lib/consult-pass";
+
+function withPass(response: NextResponse, pass: string | null): NextResponse {
+  if (pass) {
+    response.cookies.set(CONSULT_PASS_COOKIE, pass, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "strict",
+      path: CONSULT_PASS_PATH,
+      maxAge: CONSULT_PASS_TTL_SECONDS,
+    });
+  }
+  return response;
+}
+
+function denialBody({ error, code }: ConsultDenial) {
+  return code ? { error, code } : { error };
+}
 
 export async function POST(request: Request) {
   let raw: unknown;
@@ -17,19 +36,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "入力が不正です" }, { status: 400 });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    return NextResponse.json({ error: CONSULT_UNAVAILABLE }, { status: 503 });
+  const { denial, issuedPass } = await guardConsult({ turnstileToken: payload.turnstileToken, headers: request.headers });
+  if (denial) {
+    return withPass(NextResponse.json(denialBody(denial), { status: denial.status }), issuedPass);
   }
 
-  if (!takeConsultSlot(consultSlotKey(request.headers.get("x-real-ip")), Date.now())) {
-    return NextResponse.json({ error: CONSULT_BUSY }, { status: 429 });
+  const vertex = readVertexConfig(process.env);
+  if (!vertex) {
+    return withPass(NextResponse.json({ error: CONSULT_UNAVAILABLE }, { status: 503 }), issuedPass);
   }
 
   try {
-    const reply = await requestGeminiReply(apiKey, payload);
-    return NextResponse.json({ reply });
+    const reply = await requestGeminiReply(vertex, payload);
+    return withPass(NextResponse.json({ reply }), issuedPass);
   } catch {
-    return NextResponse.json({ error: CONSULT_FAILED }, { status: 502 });
+    return withPass(NextResponse.json({ error: CONSULT_FAILED }, { status: 502 }), issuedPass);
   }
 }

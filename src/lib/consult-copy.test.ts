@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  CONSULT_TURN_MAX_LENGTH,
   consultWireMessages,
   createConsultTurn,
   readConsultField,
   trimConsultMessages,
 } from "@/lib/consult-copy";
+import { parseConsultPayload } from "@/lib/consult-gemini";
 
 describe("consult copy", () => {
   it("reads a missing response as an empty string", () => {
@@ -47,5 +49,16 @@ describe("consult copy", () => {
     expect(consultWireMessages([turn])).toEqual([{ role: "user", text: "この税額は何ですか" }]);
     const ids = new Set(Array.from({ length: 8 }, () => createConsultTurn("assistant", "説明").id));
     expect(ids.size).toBe(8);
+  });
+
+  it("clips each turn to the server cap so a long reply never makes the next send fail", () => {
+    const turns = [
+      createConsultTurn("user", "最初"),
+      createConsultTurn("assistant", ` ${"あ".repeat(CONSULT_TURN_MAX_LENGTH.assistant + 500)} `),
+      createConsultTurn("user", "続き"),
+    ];
+    const wire = consultWireMessages(turns);
+    expect(wire[1]?.text).toHaveLength(CONSULT_TURN_MAX_LENGTH.assistant);
+    expect(() => parseConsultPayload({ summary: "合計税額: 1円", messages: wire })).not.toThrow();
   });
 });

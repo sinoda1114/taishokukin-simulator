@@ -487,6 +487,10 @@ a {
   border-top: 1px solid var(--rule);
 }
 
+.consult-turnstile {
+  min-height: 65px;
+}
+
 .consult-open,
 .consult-send {
   min-height: 44px;
