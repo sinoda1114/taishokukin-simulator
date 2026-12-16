@@ -20,7 +20,11 @@
     "@libsql/client": "^0.18.0",
     "@mantine/core": "^8.3.18",
     "@mantine/hooks": "^8.3.18",
+    "@upstash/ratelimit": "2.2.4",
+    "@upstash/redis": "1.41.1",
+    "@vercel/oidc": "6.0.1",
     "drizzle-orm": "^0.45.3",
+    "google-auth-library": "11.4.1",
     "next": "^15.5.28",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
@@ -35,7 +39,7 @@
     "@types/react-dom": "^19.1.9",
     "eslint": "^9.36.0",
     "eslint-config-next": "^15.5.28",
-    "postcss": "^8.5.23",
+    "postcss": "^8.5.30",
     "postcss-preset-mantine": "^1.18.0",
     "postcss-simple-vars": "^7.0.1",
     "tsx": "^4.23.13",
@@ -43,6 +47,6 @@
     "vitest": "^5.0.1"
   },
   "overrides": {
-    "postcss": "^8.5.23"
+    "postcss": "^8.5.30"
   }
 }
