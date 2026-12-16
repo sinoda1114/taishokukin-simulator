@@ -488,6 +488,10 @@ a {
 }
 
 .consult-open,
+.consult-turnstile {
+  min-height: 65px;
+}
+
 .consult-send {
   min-height: 44px;
   padding: 12px 16px;

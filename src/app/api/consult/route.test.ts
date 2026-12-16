@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/consult/route";
-import { CONSULT_BUSY, CONSULT_FAILED, CONSULT_UNAVAILABLE } from "@/lib/consult-copy";
-import { resetConsultSlots } from "@/lib/consult-gemini";
+import { CONSULT_FAILED, CONSULT_UNAVAILABLE, CONSULT_VERIFY_FAILED } from "@/lib/consult-copy";
+import { TURNSTILE_FAIL_SECRET, TURNSTILE_PASS_SECRET, stubSiteverify } from "@/test/turnstile";
 
 const savedKey = process.env.GEMINI_API_KEY;
 
 afterEach(() => {
-  resetConsultSlots();
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   if (savedKey === undefined) delete process.env.GEMINI_API_KEY;
@@ -50,7 +50,6 @@ describe("POST /api/consult", () => {
     expect(source).not.toContain("logUsage");
     expect(source).not.toContain("usage_events");
     expect(source).not.toContain("NEXT_PUBLIC_");
-    expect(source).not.toContain("x-forwarded-for");
   });
 
   it("returns the unset message without a stack when the key is missing", async () => {
@@ -113,34 +112,58 @@ describe("POST /api/consult", () => {
     expect(JSON.stringify(body)).not.toContain("test-only");
   });
 
-  it("limits by x-real-ip and ignores a forged x-forwarded-for", async () => {
+  it("refuses on Vercel before Gemini when the Turnstile check fails", async () => {
     process.env.GEMINI_API_KEY = "test-only";
-    stubReply();
-    const headers = { "x-real-ip": "203.0.113.10", "x-forwarded-for": "198.51.100.9" };
-    for (let index = 0; index < 8; index += 1) {
-      const response = await POST(request(validBody, headers));
-      expect(response.status).toBe(200);
-    }
-    const blocked = await POST(request(validBody, { ...headers, "x-forwarded-for": "203.0.113.99" }));
-    expect(blocked.status).toBe(429);
-    expect(await blocked.json()).toEqual({ error: CONSULT_BUSY });
-    const other = await POST(
-      request(validBody, { "x-real-ip": "203.0.113.11", "x-forwarded-for": "203.0.113.99" }),
-    );
-    expect(other.status).toBe(200);
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", TURNSTILE_FAIL_SECRET);
+    const gemini = vi.fn(async () => new Response("{}"));
+    const { calls } = stubSiteverify(gemini);
+    const response = await POST(request({ ...validBody, turnstileToken: "XXXX.DUMMY.TOKEN.XXXX" }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: CONSULT_VERIFY_FAILED });
+    expect(calls).toHaveLength(1);
+    expect(gemini).not.toHaveBeenCalled();
   });
 
-  it("shares one bucket when x-real-ip is missing", async () => {
+  it("fails closed on Vercel when Turnstile is not configured", async () => {
     process.env.GEMINI_API_KEY = "test-only";
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+    const gemini = vi.fn(async () => new Response("{}"));
+    stubSiteverify(gemini);
+    const response = await POST(request({ ...validBody, turnstileToken: "token" }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: CONSULT_UNAVAILABLE });
+    expect(gemini).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on Vercel when the durable rate limit cannot answer", async () => {
+    process.env.GEMINI_API_KEY = "test-only";
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", TURNSTILE_PASS_SECRET);
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://route-test-upstash.invalid");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "upstash-test-token");
+    const other = vi.fn(async (url: string) => {
+      if (url.startsWith("https://route-test-upstash.invalid")) {
+        return new Response(JSON.stringify({ error: "ERR outage" }), { status: 500 });
+      }
+      return new Response("{}");
+    });
+    stubSiteverify(other);
+    const response = await POST(request({ ...validBody, turnstileToken: "token" }, { "x-real-ip": "203.0.113.10" }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: CONSULT_UNAVAILABLE });
+    expect(other.mock.calls.every(([url]) => url.startsWith("https://route-test-upstash.invalid"))).toBe(true);
+  });
+
+  it("skips Turnstile and the rate limit off Vercel", async () => {
+    process.env.GEMINI_API_KEY = "test-only";
+    vi.stubEnv("VERCEL_ENV", "");
     stubReply();
-    for (let index = 0; index < 8; index += 1) {
-      const response = await POST(request(validBody, { "x-forwarded-for": `198.51.100.${index}` }));
+    for (let index = 0; index < 10; index += 1) {
+      const response = await POST(request(validBody, { "x-real-ip": "203.0.113.10" }));
       expect(response.status).toBe(200);
     }
-    const blocked = await POST(request(validBody, { "x-forwarded-for": "198.51.100.99" }));
-    expect(blocked.status).toBe(429);
-    const named = await POST(request(validBody, { "x-real-ip": "203.0.113.20" }));
-    expect(named.status).toBe(200);
   });
 
   it("rejects a body that is not the screen summary", async () => {
