@@ -1,18 +1,42 @@
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/consult/route";
 import { CONSULT_FAILED, CONSULT_UNAVAILABLE, CONSULT_VERIFY_FAILED } from "@/lib/consult-copy";
 import { TURNSTILE_FAIL_SECRET, TURNSTILE_PASS_SECRET, stubSiteverify } from "@/test/turnstile";
+import {
+  TEST_ACCESS_TOKEN,
+  TEST_OIDC_TOKEN,
+  VERTEX_TEST_ENV,
+  VERTEX_URL,
+  jsonResponse,
+  stubTokenExchange,
+  stubVertexEnv,
+  vertexReply,
+} from "@/test/vertex";
 
-const savedKey = process.env.GEMINI_API_KEY;
+vi.mock("@vercel/oidc", async () => {
+  const { TEST_OIDC_TOKEN: token } = await import("@/test/vertex");
+  return { getVercelOidcToken: async () => token };
+});
+
+vi.mock("google-auth-library", async () => {
+  const { fakeExternalAccountClient } = await import("@/test/vertex");
+  return { ExternalAccountClient: { fromJSON: fakeExternalAccountClient } };
+});
+
+beforeEach(() => {
+  stubTokenExchange();
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  if (savedKey === undefined) delete process.env.GEMINI_API_KEY;
-  else process.env.GEMINI_API_KEY = savedKey;
 });
+
+function silenceErrors() {
+  return vi.spyOn(console, "error").mockImplementation(() => {});
+}
 
 function request(body: unknown, headers: Record<string, string> = {}): Request {
   return new Request("http://127.0.0.1/api/consult", {
@@ -25,17 +49,7 @@ function request(body: unknown, headers: Record<string, string> = {}): Request {
 function stubReply() {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => {
-      if (String(url).includes("?") || String(url).includes("key=")) {
-        throw new Error("key leaked into url");
-      }
-      return new Response(
-        JSON.stringify({
-          candidates: [{ content: { parts: [{ text: "画面の合計税額を説明します。" }] } }],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    }),
+    vi.fn(async () => vertexReply("画面の合計税額を説明します。")),
   );
 }
 
@@ -52,68 +66,126 @@ describe("POST /api/consult", () => {
     expect(source).not.toContain("NEXT_PUBLIC_");
   });
 
-  it("returns the unset message without a stack when the key is missing", async () => {
-    delete process.env.GEMINI_API_KEY;
+  it("returns the unset message without a stack when the Vertex env is missing", async () => {
+    stubVertexEnv();
+    vi.stubEnv("GCP_SERVICE_ACCOUNT_EMAIL", "");
+    const error = silenceErrors();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     const response = await POST(request(validBody));
     const body = (await response.json()) as { error?: string; stack?: string };
     expect(response.status).toBe(503);
     expect(body).toEqual({ error: CONSULT_UNAVAILABLE });
     expect(JSON.stringify(body)).not.toContain("stack");
-    expect(JSON.stringify(body)).not.toContain("GEMINI_API_KEY");
+    expect(JSON.stringify(body)).not.toContain("GCP_");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(error.mock.calls)).toContain("GCP_SERVICE_ACCOUNT_EMAIL");
   });
 
-  it("calls Gemini with the key in a header and returns the reply", async () => {
-    process.env.GEMINI_API_KEY = "test-only";
-    let calledUrl = "";
-    let calledInit: RequestInit | undefined;
+  it("exchanges the Vercel OIDC token for a service account token and calls Vertex AI with it", async () => {
+    stubVertexEnv();
+    const exchange = stubTokenExchange();
+    const calls: { url: string; init?: RequestInit }[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
-        calledUrl = url;
-        calledInit = init;
-        return new Response(
-          JSON.stringify({
-            candidates: [{ content: { parts: [{ text: "画面の合計税額を説明します。" }] } }],
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
+        calls.push({ url, init });
+        return vertexReply("画面の合計税額を説明します。");
       }),
     );
     const response = await POST(request(validBody));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ reply: "画面の合計税額を説明します。" });
-    expect(calledUrl).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-    );
-    expect(calledUrl).not.toContain("?");
-    expect(calledUrl).not.toContain("key=");
-    expect(calledUrl).not.toContain("test-only");
-    const headers = new Headers(calledInit?.headers);
-    expect(headers.get("x-goog-api-key")).toBe("test-only");
-    const sent = JSON.parse(String(calledInit?.body)) as {
+
+    expect(exchange).toHaveBeenCalledTimes(1);
+    const [subjectToken, options] = exchange.mock.calls[0] ?? [];
+    expect(subjectToken).toBe(TEST_OIDC_TOKEN);
+    expect(options).toMatchObject({
+      type: "external_account",
+      audience: `//iam.googleapis.com/projects/${VERTEX_TEST_ENV.GCP_PROJECT_NUMBER}/locations/global/workloadIdentityPools/vercel/providers/vercel`,
+      subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+      token_url: "https://sts.googleapis.com/v1/token",
+      service_account_impersonation_url: `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${VERTEX_TEST_ENV.GCP_SERVICE_ACCOUNT_EMAIL}:generateAccessToken`,
+    });
+
+    expect(calls.map((call) => call.url)).toEqual([VERTEX_URL]);
+    const vertex = calls[0];
+    expect(new Headers(vertex?.init?.headers).get("authorization")).toBe(`Bearer ${TEST_ACCESS_TOKEN}`);
+    const sent = JSON.parse(String(vertex?.init?.body)) as {
       systemInstruction: { parts: { text: string }[] };
       contents: { parts: { text: string }[] }[];
+      generationConfig: { maxOutputTokens: number };
     };
     expect(sent.systemInstruction.parts[0]?.text).toContain("計算し直してはいけません");
     expect(sent.contents[0]?.parts[0]?.text).toContain("合計税額: 1,861,869円");
+    expect(sent.generationConfig.maxOutputTokens).toBe(2048);
+    expect(sent).not.toHaveProperty("store");
   });
 
-  it("hides upstream failures", async () => {
-    process.env.GEMINI_API_KEY = "test-only";
+  it("hides a Vertex AI failure from the user and logs its status without tokens or user text", async () => {
+    stubVertexEnv();
+    const error = silenceErrors();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("Error: boom\n    at secret stack\ntest-only", { status: 500 })),
+      vi.fn(async () =>
+        jsonResponse(
+          { error: { code: 403, status: "PERMISSION_DENIED", message: "Permission 'aiplatform.endpoints.predict' denied" } },
+          403,
+        ),
+      ),
+    );
+    const response = await POST(request(validBody));
+    const body = (await response.json()) as { error?: string };
+    expect(response.status).toBe(502);
+    expect(body).toEqual({ error: CONSULT_FAILED });
+    expect(error).toHaveBeenCalledWith("consult: Vertex AI generateContent failed", {
+      status: 403,
+      googleStatus: "PERMISSION_DENIED",
+      googleMessage: "Permission 'aiplatform.endpoints.predict' denied",
+    });
+    const logged = JSON.stringify(error.mock.calls);
+    expect(logged).not.toContain(TEST_ACCESS_TOKEN);
+    expect(logged).not.toContain(TEST_OIDC_TOKEN);
+    expect(logged).not.toContain("この数字は何ですか");
+  });
+
+  it("hides a failed token exchange from the user and logs it without the OIDC token", async () => {
+    stubVertexEnv();
+    const error = silenceErrors();
+    stubTokenExchange(async (subjectToken) => {
+      throw Object.assign(new Error(`Error code invalid_grant: The given credential is rejected: ${subjectToken}`), {
+        status: 400,
+      });
+    });
+    const vertex = vi.fn(async () => vertexReply("届かない"));
+    vi.stubGlobal("fetch", vertex);
+    const response = await POST(request(validBody));
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: CONSULT_FAILED });
+    expect(vertex).not.toHaveBeenCalled();
+    expect(error.mock.calls[0]?.[0]).toBe("consult: Vertex AI auth failed");
+    const logged = JSON.stringify(error.mock.calls);
+    expect(logged).toContain("invalid_grant");
+    expect(logged).toContain('"status":400');
+    expect(logged).not.toContain(TEST_OIDC_TOKEN);
+  });
+
+  it("hides a non-JSON upstream error page", async () => {
+    stubVertexEnv();
+    silenceErrors();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Error: boom\n    at secret stack", { status: 500 })),
     );
     const response = await POST(request(validBody));
     const body = (await response.json()) as { error?: string };
     expect(response.status).toBe(502);
     expect(body).toEqual({ error: CONSULT_FAILED });
     expect(JSON.stringify(body)).not.toContain("stack");
-    expect(JSON.stringify(body)).not.toContain("test-only");
   });
 
   it("refuses on Vercel before Gemini when the Turnstile check fails", async () => {
-    process.env.GEMINI_API_KEY = "test-only";
+    stubVertexEnv();
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("TURNSTILE_SECRET_KEY", TURNSTILE_FAIL_SECRET);
     const gemini = vi.fn(async () => new Response("{}"));
@@ -126,7 +198,7 @@ describe("POST /api/consult", () => {
   });
 
   it("fails closed on Vercel when Turnstile is not configured", async () => {
-    process.env.GEMINI_API_KEY = "test-only";
+    stubVertexEnv();
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("TURNSTILE_SECRET_KEY", "");
     const gemini = vi.fn(async () => new Response("{}"));
@@ -138,7 +210,7 @@ describe("POST /api/consult", () => {
   });
 
   it("fails closed on Vercel when the durable rate limit cannot answer", async () => {
-    process.env.GEMINI_API_KEY = "test-only";
+    stubVertexEnv();
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("TURNSTILE_SECRET_KEY", TURNSTILE_PASS_SECRET);
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://route-test-upstash.invalid");
@@ -157,7 +229,7 @@ describe("POST /api/consult", () => {
   });
 
   it("rejects an invalid body on Vercel before Turnstile or any quota", async () => {
-    process.env.GEMINI_API_KEY = "test-only";
+    stubVertexEnv();
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("TURNSTILE_SECRET_KEY", TURNSTILE_PASS_SECRET);
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://route-test-upstash.invalid");
@@ -171,7 +243,7 @@ describe("POST /api/consult", () => {
   });
 
   it("skips Turnstile and the rate limit off Vercel", async () => {
-    process.env.GEMINI_API_KEY = "test-only";
+    stubVertexEnv();
     vi.stubEnv("VERCEL_ENV", "");
     stubReply();
     for (let index = 0; index < 10; index += 1) {
@@ -181,7 +253,6 @@ describe("POST /api/consult", () => {
   });
 
   it("rejects a body that is not the screen summary", async () => {
-    delete process.env.GEMINI_API_KEY;
     const response = await POST(request({ summary: "", messages: [] }));
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "入力が不正です" });

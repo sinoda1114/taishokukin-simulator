@@ -1,13 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { trimConsultMessages } from "@/lib/consult-copy";
 import {
   CONSULT_SYSTEM_INSTRUCTION,
   GEMINI_MODEL_ID,
   buildGeminiRequest,
-  geminiGenerateUrl,
   parseConsultPayload,
   readGeminiReply,
+  readVertexConfig,
+  vertexGenerateUrl,
 } from "@/lib/consult-gemini";
+import { VERTEX_TEST_ENV } from "@/test/vertex";
 
 const payload = parseConsultPayload({
   summary: "合計税額: 1,861,869円",
@@ -15,12 +17,26 @@ const payload = parseConsultPayload({
 });
 
 describe("consult gemini request", () => {
-  it("pins the stable model from the current model list", () => {
+  it("pins the stable model and calls the Vertex AI publisher endpoint", () => {
     expect(GEMINI_MODEL_ID).toBe("gemini-3.8-flash");
-    const url = geminiGenerateUrl();
-    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent");
-    expect(new URL(url).search).toBe("");
-    expect(url).not.toContain("key=");
+    const config = readVertexConfig(VERTEX_TEST_ENV);
+    if (!config) throw new Error("test env rejected");
+    expect(vertexGenerateUrl(config)).toBe(
+      "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
+    );
+    expect(vertexGenerateUrl({ ...config, location: "asia-northeast1" })).toBe(
+      "https://asia-northeast1-aiplatform.googleapis.com/v1/projects/test-project/locations/asia-northeast1/publishers/google/models/gemini-3.8-flash:generateContent",
+    );
+  });
+
+  it("refuses an incomplete Vertex env and names only the missing variables", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(readVertexConfig({ ...VERTEX_TEST_ENV, GCP_SERVICE_ACCOUNT_EMAIL: undefined })).toBeNull();
+    expect(readVertexConfig({ ...VERTEX_TEST_ENV, GCP_VERTEX_LOCATION: "global.evil.example/" })).toBeNull();
+    expect(readVertexConfig({})).toBeNull();
+    expect(error.mock.calls[0]?.[1]).toEqual({ invalid: ["GCP_SERVICE_ACCOUNT_EMAIL"] });
+    expect(JSON.stringify(error.mock.calls)).not.toContain("test-project");
+    error.mockRestore();
   });
 
   it("fixes the explanation rules in Japanese and does not ask for a new tax figure", () => {
@@ -30,8 +46,8 @@ describe("consult gemini request", () => {
     expect(CONSULT_SYSTEM_INSTRUCTION).toContain("計算仕様を、会話の中で変えてはいけません");
     const body = buildGeminiRequest(payload);
     expect(body.systemInstruction.parts[0]?.text).toBe(CONSULT_SYSTEM_INSTRUCTION);
-    expect(body.store).toBe(false);
-    expect(body.generationConfig.thinkingConfig.thinkingLevel).toBe("low");
+    expect(body).not.toHaveProperty("store");
+    expect(body.generationConfig.thinkingConfig.thinkingLevel).toBe("LOW");
     expect(body.generationConfig.maxOutputTokens).toBe(2048);
     expect(CONSULT_SYSTEM_INSTRUCTION).toContain("800字以内");
     expect(JSON.stringify(body)).toContain("合計税額: 1,861,869円");
