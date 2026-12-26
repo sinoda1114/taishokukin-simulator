@@ -261,7 +261,7 @@ export function ResultPanel({
             <Table.Thead>
               <Table.Tr>
                 {yearHeaders.map((header) => (
-                  <Table.Th key={header}>{header}</Table.Th>
+                  <Table.Th key={header} style={{ whiteSpace: "nowrap" }}>{header}</Table.Th>
                 ))}
               </Table.Tr>
             </Table.Thead>

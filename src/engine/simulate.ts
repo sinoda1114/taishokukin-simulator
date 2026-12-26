@@ -206,7 +206,8 @@ function qualifyingPriors(args: {
   ruleset: TaxRuleset;
 }): Array<{ lump: PriorLump; n: number }> {
   const { year, currentHasDc, priors, ruleMode, ruleset } = args;
-  const { generalToGeneral, generalToDcPostAmendment, dcToAny } = ruleset.windows;
+  const { generalToGeneral, generalToDcPreAmendment, generalToDcPostAmendment, dcToAny } =
+    ruleset.windows;
   const isAmended = (lump: PriorLump) =>
     ruleMode !== "pre_2026" && lump.year >= ruleset.amendmentEffectiveYear;
   const hasAmendedDc = priors.some(
@@ -217,7 +218,8 @@ function qualifyingPriors(args: {
   );
   const windowFor = (lump: PriorLump) => {
     if (currentHasDc) return dcToAny;
-    return hasAmendedDc && isAmended(lump) ? generalToDcPostAmendment : generalToGeneral;
+    if (hasAmendedDc && isAmended(lump)) return generalToDcPostAmendment;
+    return lump.categories.includes("dc") ? generalToDcPreAmendment : generalToGeneral;
   };
   return priors
     .map((lump) => ({ lump, n: windowFor(lump) }))
@@ -457,12 +459,14 @@ export function simulate(
     yearResults.push(result);
     if (eligible.length === 0) continue;
 
-    const intervals = mergeIntervals(eligible.flatMap((b) => b.intervals));
-    const kinds = new Set(eligible.map((b) => categoryOf(b.kind)));
+    const paid = eligible.filter((b) => b.incomeYen > 0);
+    if (paid.length === 0) continue;
+    const intervals = mergeIntervals(paid.flatMap((b) => b.intervals));
+    const kinds = new Set(paid.map((b) => categoryOf(b.kind)));
     priors.push({
       year,
       categories: (["general", "dc"] as const).filter((category) => kinds.has(category)),
-      incomeYen: eligible.reduce((sum, b) => sum + b.incomeYen, 0),
+      incomeYen: paid.reduce((sum, b) => sum + b.incomeYen, 0),
       intervals,
       serviceYears: serviceYearsFromMonths(totalMonths(intervals)),
     });

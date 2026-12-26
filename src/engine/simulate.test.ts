@@ -290,6 +290,17 @@ describe("lookback windows (Enforcement Order art. 70(1)(ii))", () => {
     expect(withoutDc.years[1].overlapYears).toBe(0);
   });
 
+  it("ignores a prior row with 0 yen because no lump was paid", () => {
+    const companies = [
+      company("first", 2000, 2027, 15_000_000),
+      company("last", 2005, 2034, 20_000_000),
+    ];
+    const run = (benefits: BenefitInput[]) =>
+      simulate({ schemaVersion: 1, ruleMode: "auto", benefits }).totalTaxYen;
+    expect(run([...companies, { ...smallDc(2028), incomeYen: 0 }])).toBe(run(companies));
+    expect(run([...companies, { ...smallDc(2027), incomeYen: 0 }])).toBe(run(companies));
+  });
+
   it("keeps a pre-2026 company lump at 4 years even when a DC lump triggers 9 years", () => {
     const result = simulate({
       schemaVersion: 1,

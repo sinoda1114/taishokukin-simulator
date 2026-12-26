@@ -114,7 +114,7 @@ const YEAR_HEADERS = [
 ];
 
 function amendmentLead(ruleModeLabel: string): string {
-  return `同じ入力・同じ受取年です。左は改正前に固定、右は改正後に固定した税額です。主計算は「${ruleModeLabel}」です。`;
+  return `同じ入力・同じ受取年です。左は改正前に固定、右は改正後に固定した税額です。主計算は「${ruleModeLabel}」です。改正後でも、前年以前9年内を見るのは${defaultRuleset.amendmentEffectiveYear}年以後に受け取った DC 一時金があるときだけです。`;
 }
 
 function signedYen(delta: number): string {
