@@ -1,5 +1,6 @@
 import {
   ageInCalendarYear,
+  dcAlreadyReceived,
   serviceYearsFromMonths,
   totalMonths,
   yearOfAge,
@@ -22,6 +23,7 @@ import {
   receiptYearFromAge,
   serviceConflictsWithReceipt,
 } from "./field-validation";
+import { japanCalendarYear } from "./calendar-year";
 import { defaultInput } from "./default-input";
 
 export type HearingGoal = "simultaneous" | "sequence";
@@ -225,9 +227,11 @@ export function hearingDraft(input: SimulationInput): HearingDraft {
   };
 }
 
+/** 受取済みの DC は、受取年を過ぎた年のままにする限り、比較の選び方によらず探索しない。 */
 export function inputFromAnswers(
   answers: HearingAnswers,
   previous: SimulationInput = defaultInput,
+  currentYear: number = japanCalendarYear(),
 ): SimulationInput {
   const birth = { year: answers.birthYear, month: answers.birthMonth };
   const previousBenefits = previous.benefits;
@@ -246,7 +250,7 @@ export function inputFromAnswers(
         keepsDetailedIntervals(prevCompany, answers.company.serviceYears),
       )
     : undefined;
-  const dc = answers.dc
+  const patchedDc = answers.dc
     ? patchBenefit(
         prevDc,
         {
@@ -255,11 +259,21 @@ export function inputFromAnswers(
           incomeYen: answers.dc.incomeYen,
           serviceYears: Math.max(1, answers.dc.serviceYears),
           receiptYear: yearOfAge(birth, answers.dc.receiptAge),
-          optimizeReceiptYear: answers.goal === "sequence",
+          optimizeReceiptYear: false,
         },
         keepsDetailedIntervals(prevDc, answers.dc.serviceYears),
       )
     : undefined;
+
+  const staysReceived =
+    prevDc !== undefined &&
+    patchedDc !== undefined &&
+    dcAlreadyReceived(prevDc, currentYear, previous.birthYearMonth) &&
+    dcAlreadyReceived(patchedDc, currentYear, birth);
+  const dc = patchedDc && {
+    ...patchedDc,
+    optimizeReceiptYear: answers.goal === "sequence" && !staysReceived,
+  };
 
   const kept: BenefitInput[] = [];
   if (company && kindHasSlot(company.kind, answers)) kept.push(company);

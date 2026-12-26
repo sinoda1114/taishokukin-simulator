@@ -33,6 +33,6 @@ export {
   mergeIntervals,
   clipFromStart,
 } from "./months";
-export { buildThreePatterns, isCompanyPlusDcPair } from "./patterns";
+export { buildThreePatterns, dcAlreadyReceived, isCompanyPlusDcPair } from "./patterns";
 export { searchReceiptYears, SEARCH_COMBINATION_CAP } from "./search";
 export type * from "./types";
