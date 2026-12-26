@@ -29,8 +29,13 @@ export function isCompanyPlusDcPair(benefits: BenefitInput[]): boolean {
   return kinds[0] === "company" && kinds[1] === "dc";
 }
 
+/**
+ * DC を動かす先は currentYear 以後だけ。
+ * 探索しない DC の受取年が過ぎていれば受取済みなので、比較する案は無い。
+ */
 export function buildThreePatterns(
   input: SimulationInput,
+  currentYear: number,
   ruleset: TaxRuleset = defaultRuleset,
 ): PatternComparison[] | null {
   if (!isCompanyPlusDcPair(input.benefits)) return null;
@@ -39,11 +44,17 @@ export function buildThreePatterns(
   if (!company || !dc) return null;
 
   const birth = input.birthYearMonth;
+  const alreadyReceived =
+    !dc.optimizeReceiptYear &&
+    dc.receiptYear < currentYear &&
+    dcReceiptAgeAllowed(dc, dc.receiptYear, birth, ruleset);
+  if (alreadyReceived) return null;
+
   const earliest = birth
-    ? (dcReceiptYears(birth.year, ruleset).find((year) =>
-        dcReceiptAgeAllowed(dc, year, birth, ruleset),
+    ? (dcReceiptYears(birth.year, ruleset).find(
+        (year) => year >= currentYear && dcReceiptAgeAllowed(dc, year, birth, ruleset),
       ) ?? null)
-    : company.receiptYear - 5;
+    : Math.max(company.receiptYear - 5, currentYear);
   const age75 = birth
     ? yearOfAge(birth, ruleset.dcReceiptAgeMax)
     : (earliest ?? company.receiptYear) + (ruleset.dcReceiptAgeMax - ruleset.dcReceiptAgeMin);
@@ -81,12 +92,14 @@ export function buildThreePatterns(
     const minAge = birth
       ? dcMinimumReceiptAgeFromMonths(membershipMonthsAtReceipt(dc, birth, row.dcYear), ruleset)
       : ruleset.dcReceiptAgeMin;
-    if (!canDc(row.dcYear)) {
+    if (row.dcYear < currentYear) {
+      omitted = `${row.dcYear}年は過ぎているため、iDeCoの受取年に選べません`;
+    } else if (!canDc(row.dcYear)) {
       omitted = `iDeCoの受取可能年（${minAge}〜${ruleset.dcReceiptAgeMax}歳の暦年）に入りません`;
     } else if (row.kind === "company_first" && row.dcYear <= row.companyYear) {
       omitted = "退職金より後のiDeCo受取年を取れません";
     } else if (row.kind === "dc_first" && row.dcYear >= row.companyYear) {
-      omitted = "会社の受取年がiDeCo開始可能年以前のため、この順は作れません";
+      omitted = "会社の受取年より前に、これからiDeCoを受け取れる年がありません";
     }
     const nextInput = replaceBenefits(input, [
       benefitAtReceiptYear(company, row.companyYear, birth),

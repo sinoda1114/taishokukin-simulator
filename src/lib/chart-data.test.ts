@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SearchHit } from "@/engine";
+import { searchReceiptYears, type BenefitInput, type SearchHit } from "@/engine";
 import { chartScale, searchLinePoints, valleyAges } from "./chart-data";
 
 function hit(dcYear: number, tax: number, companyYear = 2030): SearchHit {
@@ -15,6 +15,25 @@ const benefits = [
 ];
 
 describe("searchLinePoints", () => {
+  it("keeps the solid line above the optimum when the other DC was entered in a past year", () => {
+    const dc = (id: string): BenefitInput => ({
+      id,
+      kind: "dc",
+      incomeYen: 10_000_000,
+      serviceYears: 20,
+      receiptYear: 2025,
+      optimizeReceiptYear: true,
+    });
+    const benefits = [dc("a"), dc("b")];
+    const search = searchReceiptYears(
+      { schemaVersion: 1, birthYearMonth: { year: 1965, month: 4 }, ruleMode: "auto", benefits },
+      2026,
+    );
+    const line = searchLinePoints(search.hits, benefits, 1965);
+    expect(line.points.every((point) => point.detail.includes("2026年"))).toBe(true);
+    expect(line.optimizedPoints?.some((point) => !point.detail.includes("2026年"))).toBe(true);
+  });
+
   it("plots DC receipt age from 60 to 75, keeping the lowest tax at that age", () => {
     const line = searchLinePoints(
       [hit(2031, 1_500_000), hit(2032, 1_200_000), hit(2031, 1_800_000), hit(2033, 1_200_000)],

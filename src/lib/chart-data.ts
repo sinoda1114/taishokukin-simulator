@@ -93,11 +93,18 @@ export function searchLinePoints(
     if (id === primary.id) return false;
     return new Set(hits.map((hit) => hit.receiptYears[id])).size > 1;
   });
+  const pinnedYears = new Map(
+    benefits.map((benefit) => {
+      const years = hits.map((hit) => hit.receiptYears[benefit.id]).filter((year) => year !== undefined);
+      const selectable = years.filter((year) => year >= benefit.receiptYear);
+      return [benefit.id, selectable.length > 0 ? Math.min(...selectable) : Math.max(...years)];
+    }),
+  );
   const fixedHits = hits.filter((hit) =>
     benefits.every((benefit) => {
       if (benefit.id === primary.id) return true;
       const year = hit.receiptYears[benefit.id];
-      return year === undefined || year === benefit.receiptYear;
+      return year === undefined || year === pinnedYears.get(benefit.id);
     }),
   );
   const points = lowestByAge(fixedHits.length > 0 ? fixedHits : hits, benefits, primary.id, birthYear);

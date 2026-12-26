@@ -6,6 +6,7 @@ import { totalMonths, type SimulationInput } from "@/engine";
 import { IntInput } from "./IntInput";
 import { IntPickerField } from "./IntPickerField";
 import { ReceiptAgeField } from "./ReceiptAgeField";
+import { japanCalendarYear } from "@/lib/calendar-year";
 import { birthYearBounds, FIELD_RANGES } from "@/lib/field-ranges";
 import { toInt } from "@/lib/ui-numbers";
 import {
@@ -103,7 +104,7 @@ export function HearingFlow({
   const index = Math.max(0, steps.indexOf(step));
   const copy = STEP_COPY[step];
   const isLast = nextHearingStep(step, flags) === "done";
-  const calendarYear = new Date().getFullYear();
+  const calendarYear = japanCalendarYear();
   const birthYears = birthYearBounds(calendarYear);
   const birthYearParsed = parseBirthYear(draft.birthYear);
   const birthYear = birthYearParsed.ok ? birthYearParsed.value : null;

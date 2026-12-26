@@ -98,7 +98,7 @@ const NOTES_TITLE = "前提と注意";
 const AMENDMENT_TITLE = "改正前と改正後";
 const PATTERN_TITLE = "同時 / 退職金先 / iDeCo先";
 const PATTERN_LEAD =
-  "この3案の中の最小です。探索全体の最小とは別に出します。差額の基準は、会社の受取年での同時受取です。";
+  "この3案の中の最小です。探索全体の最小とは別に出します。差額の基準は、会社の受取年での同時受取です。過ぎた年は選べません。";
 const YEAR_HEADERS = [
   "受取年",
   "収入",
@@ -375,10 +375,10 @@ export function buildResultView(args: {
       ? search.truncated
         ? `組合せが ${search.combinationCount} あるため、${
             search.variedBenefitIds.length > 0
-              ? `${search.variedBenefitIds.join("、")} だけを動かし、他は入力の受取年に固定しました。`
+              ? `${search.variedBenefitIds.join("、")} だけを動かし、他は入力の受取年（選べない年なら、選べる最初の年）に固定しました。`
               : "探索範囲を絞りました。"
           }税額最小は全探索ではありません。`
-        : `${search.combinationCount} 通り。税額が小さい順、同額なら受取が早い順です。`
+        : `${search.combinationCount} 通り（過ぎた年は除きます）。税額が小さい順、同額なら受取が早い順です。`
       : null,
     searchBestLine,
     searchBestTax,

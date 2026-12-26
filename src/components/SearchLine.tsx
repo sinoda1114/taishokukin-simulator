@@ -56,8 +56,8 @@ export function SearchLine({
       <Text size="sm" c="dimmed" mb={6}>
         横軸は{axisLabel}（{axisMin}〜{axisMax}歳）です。縦軸は税額です。
         {optimizedPoints
-          ? "実線はほかの受取年を入力のままにした税額、破線は各年齢でほかの受取年も動かした最小です。"
-          : "ほかの手当の受取年は入力のままです。"}
+          ? "実線はほかの受取年を入力のまま（選べない年なら、選べる最初の年）にした税額、破線は各年齢でほかの受取年も動かした最小です。"
+          : "ほかの手当の受取年は入力のまま（選べない年なら、選べる最初の年）です。"}
       </Text>
       <svg
         className="line-svg"
