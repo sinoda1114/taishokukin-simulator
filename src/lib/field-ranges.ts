@@ -50,11 +50,12 @@ export function receiptAgeRange(
   kind: BenefitKind = "company",
   serviceYears = 10,
   membershipMonths?: number,
+  earliestDcAge?: number,
 ): { min: number; max: number } {
   const general = generalReceiptAgeRange(birthYear);
   if (kind !== "dc") return general;
   const months = membershipMonths ?? serviceYears * 12;
-  const minAge = dcMinimumReceiptAgeFromMonths(months, defaultRuleset);
+  const minAge = earliestDcAge ?? dcMinimumReceiptAgeFromMonths(months, defaultRuleset);
   return {
     min: Math.max(general.min, minAge),
     max: Math.min(general.max, defaultRuleset.dcReceiptAgeMax),

@@ -588,3 +588,22 @@ test("switching to months keeps the tax when contributions end before the receip
   await expect(page.getByRole("textbox", { name: "終了年", exact: true })).toHaveValue("2025年");
   await expect(total).toHaveText("1,368,544円");
 });
+
+test("the receipt age counts only the contributions made by that year", async ({ page }) => {
+  await startFromInputs(page);
+  await page.getByRole("checkbox", { name: "勤続期間を年月で入れる" }).nth(1).check();
+  const start = page.getByRole("textbox", { name: "開始年", exact: true });
+  await start.click();
+  await start.fill("2020");
+  await page.getByRole("option", { name: "2020年" }).click();
+  const end = page.getByRole("textbox", { name: "終了年", exact: true });
+  await end.click();
+  await end.fill("2035");
+  await page.getByRole("option", { name: "2035年" }).click();
+  await expect(page.getByText("受取年齢は62〜75の範囲で入れてください")).toBeVisible();
+  const age = page.getByRole("textbox", { name: "受取年齢" }).nth(1);
+  await age.click();
+  await age.fill("62");
+  await page.getByRole("option", { name: "62歳" }).click();
+  await expect(page.getByText("受取年齢は62〜75の範囲で入れてください")).toBeHidden();
+});

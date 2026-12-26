@@ -184,6 +184,18 @@ export function dcReceiptAgeAllowed(
   return months > 0 && age >= dcMinimumReceiptAgeFromMonths(months, ruleset);
 }
 
+/** 受け取れる最初の年齢。受取を遅らせるほど数える拠出が増えるので、若い順に調べる。無ければ上限。 */
+export function earliestDcReceiptAge(
+  benefit: BenefitInput,
+  birth: YearMonth,
+  ruleset: TaxRuleset = defaultRuleset,
+): number {
+  for (let age = ruleset.dcReceiptAgeMin; age < ruleset.dcReceiptAgeMax; age += 1) {
+    if (dcReceiptAgeAllowed(benefit, yearOfAge(birth, age), birth, ruleset)) return age;
+  }
+  return ruleset.dcReceiptAgeMax;
+}
+
 type PriorLump = {
   year: number;
   categories: AdjustmentCategory[];
@@ -458,9 +470,11 @@ export function simulate(
 
   for (const year of years) {
     const current = byYear.get(year) ?? [];
-    const eligible = current.filter((benefit) => !ineligibleIds.has(benefit.id));
-    const paid = eligible.filter((b) => b.incomeYen > 0);
-    const counted = [paid, eligible, current].find((list) => list.length > 0) ?? current;
+    const withIncome = current.filter((benefit) => benefit.incomeYen > 0);
+    const candidates = withIncome.length > 0 ? withIncome : current;
+    const eligible = candidates.filter((benefit) => !ineligibleIds.has(benefit.id));
+    const paid = eligible.filter((benefit) => benefit.incomeYen > 0);
+    const counted = eligible.length > 0 ? eligible : candidates;
     if (eligible.length === 0) blockedOnlyYears.add(year);
     const result = computeYear({
       year,

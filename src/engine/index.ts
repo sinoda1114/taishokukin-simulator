@@ -7,6 +7,7 @@ export {
   benefitAtReceiptYear,
   membershipMonthsAtReceipt,
   dcReceiptAgeAllowed,
+  earliestDcReceiptAge,
   categoryOf,
   yearOfAge,
   ageInCalendarYear,

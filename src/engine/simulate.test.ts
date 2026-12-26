@@ -4,7 +4,7 @@ import { dcMinimumReceiptAgeFromMonths } from "./dc-age";
 import { buildThreePatterns } from "./patterns";
 import { defaultRuleset } from "./ruleset";
 import { searchReceiptYears } from "./search";
-import { resolveBenefitIntervals, simulate } from "./simulate";
+import { earliestDcReceiptAge, resolveBenefitIntervals, simulate } from "./simulate";
 import type { BenefitInput, SimulationInput } from "./types";
 
 const birth = { year: 1965, month: 4 };
@@ -859,5 +859,39 @@ describe("receipt age and contribution end", () => {
     const same = patterns?.find((pattern) => pattern.kind === "simultaneous");
     const both = simulate(input([{ ...company30, receiptYear: 2026 }, dc]));
     expect(same?.result?.totalTaxYen).toBe(both.totalTaxYen);
+  });
+
+  it("finds the first receipt age from the periods that end by that age", () => {
+    const dc: BenefitInput = {
+      id: "dc",
+      kind: "dc",
+      incomeYen: 10_000_000,
+      intervals: [{ start: { year: 2020, month: 1 }, end: { year: 2029, month: 12 } }],
+      receiptYear: 2025,
+    };
+    // 60歳(2025年)で6年、61歳で7年、62歳で8年。62歳から受け取れる。
+    expect(earliestDcReceiptAge(dc, birth)).toBe(62);
+    expect(simulate(input([{ ...dc, receiptYear: 2026 }])).totalTaxYen).toBeNull();
+    expect(simulate(input([{ ...dc, receiptYear: 2027 }])).totalTaxYen).not.toBeNull();
+  });
+
+  it("keeps a year uncalculated when the only paid benefit is blocked and a zero-yen one is added", () => {
+    const blocked: BenefitInput = {
+      id: "dc",
+      kind: "dc",
+      incomeYen: 10_000_000,
+      serviceYears: 3,
+      receiptYear: 2025,
+    };
+    const empty: BenefitInput = {
+      id: "company",
+      kind: "company",
+      incomeYen: 0,
+      serviceYears: 30,
+      receiptYear: 2025,
+    };
+    const result = simulate(input([blocked, empty]));
+    expect(result.years[0]?.status).toBe("receipt_ineligible");
+    expect(result.totalTaxYen).toBeNull();
   });
 });
