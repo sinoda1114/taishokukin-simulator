@@ -373,6 +373,7 @@ export function BenefitEditor({
         {canOptimize ? (
           <Checkbox
             label="受取年を探索する（iDeCo は 60歳から75歳）"
+            description="外すと、過ぎた受取年は受取済みとみなし、ほかの年と比べません。"
             checked={Boolean(benefit.optimizeReceiptYear)}
             onChange={(e) => onChange({ optimizeReceiptYear: e.currentTarget.checked })}
           />

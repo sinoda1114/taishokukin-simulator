@@ -23,6 +23,7 @@ import {
   type SimulationInput,
 } from "@/engine";
 import { isRuleMode, RULE_MODE_LABELS, parseSimulationInput } from "@/lib/parse-input";
+import { japanCalendarYear } from "@/lib/calendar-year";
 import { defaultInput } from "@/lib/default-input";
 import {
   birthYearBounds,
@@ -71,7 +72,7 @@ export function SimulatorApp({ initialInput, shareToken }: Props) {
   const [benefitOk, setBenefitOk] = useState<Record<string, boolean>>({});
   const [consultOpen, setConsultOpen] = useState(false);
 
-  const calendarYear = new Date().getFullYear();
+  const calendarYear = japanCalendarYear();
   const birthYears = birthYearBounds(calendarYear);
   const birthYearParsed = parseBirthYear(birthYearRaw);
   const birthMonthParsed = parseMonth(birthMonthRaw, "生月");

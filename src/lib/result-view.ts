@@ -375,7 +375,7 @@ export function buildResultView(args: {
       ? search.truncated
         ? `組合せが ${search.combinationCount} あるため、${
             search.variedBenefitIds.length > 0
-              ? `${search.variedBenefitIds.join("、")} だけを動かし、他は入力の受取年に固定しました。`
+              ? `${search.variedBenefitIds.join("、")} だけを動かし、他は入力の受取年（選べない年なら、選べる最初の年）に固定しました。`
               : "探索範囲を絞りました。"
           }税額最小は全探索ではありません。`
         : `${search.combinationCount} 通り（過ぎた年は除きます）。税額が小さい順、同額なら受取が早い順です。`
