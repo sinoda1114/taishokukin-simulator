@@ -6,6 +6,7 @@ import {
 } from "./deduction";
 import {
   assertValidInterval,
+  clipAfterYear,
   clipFromStart,
   intersectIntervals,
   mergeIntervals,
@@ -72,6 +73,17 @@ function extendForContributionEnd(
   return mergeIntervals(merged);
 }
 
+/** 簡易入力の期間の終わり。拠出が受取より前に終わるなら、その年まで。 */
+export function simpleEndYear(
+  benefit: Pick<BenefitInput, "kind" | "receiptYear" | "contributionEndAge">,
+  birth?: YearMonth,
+): number {
+  if (benefit.kind !== "dc" || benefit.contributionEndAge === undefined || !birth) {
+    return benefit.receiptYear;
+  }
+  return Math.min(benefit.receiptYear, yearOfAge(birth, benefit.contributionEndAge));
+}
+
 function benefitName(benefit: BenefitInput): string {
   if (benefit.label && benefit.label.trim() !== "") return benefit.label;
   switch (benefit.kind) {
@@ -90,22 +102,25 @@ function benefitName(benefit: BenefitInput): string {
   }
 }
 
+/** 受取年より後の月は、その手当の計算の基礎にならないので数えない。 */
 export function resolveBenefitIntervals(
   benefit: BenefitInput,
   birth?: YearMonth,
 ): MonthInterval[] {
   let intervals: MonthInterval[];
   if (benefit.intervals && benefit.intervals.length > 0) {
+    for (const interval of benefit.intervals) {
+      assertValidInterval(interval);
+    }
     intervals = mergeIntervals(benefit.intervals);
   } else if (benefit.serviceYears !== undefined) {
-    intervals = [reconstructSimpleInterval(benefit.serviceYears, benefit.receiptYear)];
+    intervals = [reconstructSimpleInterval(benefit.serviceYears, simpleEndYear(benefit, birth))];
+  } else if (benefit.intervals) {
+    return [];
   } else {
     throw new Error(`手当 ${benefit.id} に勤続期間がありません`);
   }
-  for (const interval of intervals) {
-    assertValidInterval(interval);
-  }
-  return extendForContributionEnd(intervals, benefit, birth);
+  return clipAfterYear(extendForContributionEnd(intervals, benefit, birth), benefit.receiptYear);
 }
 
 export function resolveBenefits(
@@ -117,20 +132,9 @@ export function resolveBenefits(
   }));
 }
 
-/** 受取年だけ動かす比較用。簡易入力の勤続期間を受取年に追随させない。 */
-export function freezeServiceIntervals(input: SimulationInput): SimulationInput {
-  return {
-    ...input,
-    benefits: resolveBenefits(input).map((benefit) => ({
-      ...benefit,
-      serviceYears: undefined,
-    })),
-  };
-}
-
 /**
  * 候補の受取年で拠出を打ち切った区間。
- * 年月区間は元の区間からその年まで延ばす。簡易入力は元の受取年に固定した区間のまま。
+ * 年月区間は元の区間からその年まで延ばす。簡易入力は元の受取年で置いた区間を、延ばさずに使う。
  */
 function intervalsAtReceipt(
   benefit: BenefitInput,
@@ -140,7 +144,7 @@ function intervalsAtReceipt(
   if (benefit.intervals && benefit.intervals.length > 0) {
     return resolveBenefitIntervals({ ...benefit, receiptYear }, birth);
   }
-  return resolveBenefitIntervals(benefit, birth);
+  return clipAfterYear(resolveBenefitIntervals(benefit, birth), receiptYear);
 }
 
 export function membershipMonthsAtReceipt(
@@ -151,6 +155,7 @@ export function membershipMonthsAtReceipt(
   return totalMonths(intervalsAtReceipt(benefit, receiptYear, birth));
 }
 
+/** 期間は拠出終了年齢まで反映済み。残すと再計算で空白期間まで延びるので、年齢は外す。 */
 export function benefitAtReceiptYear(
   benefit: BenefitInput,
   receiptYear: number,
@@ -162,6 +167,7 @@ export function benefitAtReceiptYear(
     optimizeReceiptYear: false,
     intervals: intervalsAtReceipt(benefit, receiptYear, birth),
     serviceYears: undefined,
+    contributionEndAge: undefined,
   };
 }
 
@@ -174,11 +180,20 @@ export function dcReceiptAgeAllowed(
   if (benefit.kind !== "dc" || !birth) return true;
   const age = ageInCalendarYear(birth, receiptYear);
   if (age < EARLIEST_RETIREMENT_AGE || age > ruleset.dcReceiptAgeMax) return false;
-  const minAge = dcMinimumReceiptAgeFromMonths(
-    membershipMonthsAtReceipt(benefit, birth, receiptYear),
-    ruleset,
-  );
-  return age >= minAge;
+  const months = membershipMonthsAtReceipt(benefit, birth, receiptYear);
+  return months > 0 && age >= dcMinimumReceiptAgeFromMonths(months, ruleset);
+}
+
+/** 受け取れる最初の年齢。受取を遅らせるほど数える拠出が増えるので、若い順に調べる。無ければ上限。 */
+export function earliestDcReceiptAge(
+  benefit: BenefitInput,
+  birth: YearMonth,
+  ruleset: TaxRuleset = defaultRuleset,
+): number {
+  for (let age = ruleset.dcReceiptAgeMin; age < ruleset.dcReceiptAgeMax; age += 1) {
+    if (dcReceiptAgeAllowed(benefit, yearOfAge(birth, age), birth, ruleset)) return age;
+  }
+  return ruleset.dcReceiptAgeMax;
 }
 
 type PriorLump = {
@@ -267,6 +282,15 @@ function receiptBlockMessage(
   return null;
 }
 
+function serviceAfterReceiptNotes(benefits: BenefitInput[]): SimulationWarning[] {
+  return benefits
+    .filter((benefit) => benefit.intervals?.some((interval) => interval.end.year > benefit.receiptYear))
+    .map((benefit) => ({
+      code: `service_after_receipt_${benefit.id}`,
+      message: `${benefitName(benefit)}の期間のうち、受取年（${benefit.receiptYear}年）より後は控除に入れていません。`,
+    }));
+}
+
 function contributionNotes(
   benefits: BenefitInput[],
   birth: YearMonth | undefined,
@@ -338,7 +362,7 @@ function computeYear(args: {
     disability,
     ruleset,
   });
-  const shortTenure = hasShortTenure(current, serviceYears);
+  const shortTenure = incomeYen > 0 && hasShortTenure(current, serviceYears);
 
   const tax = shortTenure
     ? null
@@ -446,8 +470,11 @@ export function simulate(
 
   for (const year of years) {
     const current = byYear.get(year) ?? [];
-    const eligible = current.filter((benefit) => !ineligibleIds.has(benefit.id));
-    const counted = eligible.length > 0 ? eligible : current;
+    const withIncome = current.filter((benefit) => benefit.incomeYen > 0);
+    const candidates = withIncome.length > 0 ? withIncome : current;
+    const eligible = candidates.filter((benefit) => !ineligibleIds.has(benefit.id));
+    const paid = eligible.filter((benefit) => benefit.incomeYen > 0);
+    const counted = eligible.length > 0 ? eligible : candidates;
     if (eligible.length === 0) blockedOnlyYears.add(year);
     const result = computeYear({
       year,
@@ -457,9 +484,6 @@ export function simulate(
       ruleset,
     });
     yearResults.push(result);
-    if (eligible.length === 0) continue;
-
-    const paid = eligible.filter((b) => b.incomeYen > 0);
     if (paid.length === 0) continue;
     const intervals = mergeIntervals(paid.flatMap((b) => b.intervals));
     const kinds = new Set(paid.map((b) => categoryOf(b.kind)));
@@ -482,6 +506,7 @@ export function simulate(
   if (blockedMessages.length > 0) {
     warnings.push({ code: "receipt_ineligible", message: blockedMessages.join("") });
   }
+  warnings.push(...serviceAfterReceiptNotes(input.benefits));
   warnings.push(...contributionNotes(input.benefits, input.birthYearMonth, ruleset));
   if (resolved.some((b) => b.kind === "dc")) {
     warnings.push({

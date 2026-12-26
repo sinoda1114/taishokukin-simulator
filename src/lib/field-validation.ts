@@ -46,7 +46,7 @@ export function parseIncomeYen(raw: string): ParseResult {
 export function parseReceiptAge(
   raw: string,
   birthYear: number | null,
-  context: { kind?: BenefitKind; serviceYears?: number; membershipMonths?: number } = {},
+  context: { kind?: BenefitKind; serviceYears?: number; membershipMonths?: number; earliestDcAge?: number } = {},
 ): ParseResult {
   if (birthYear === null) {
     return { ok: false, error: "生年月を先に入れてください" };
@@ -56,6 +56,7 @@ export function parseReceiptAge(
     context.kind ?? "company",
     context.serviceYears ?? 10,
     context.membershipMonths,
+    context.earliestDcAge,
   );
   return parseCountedInt(raw, { label: "受取年齢", min: range.min, max: range.max });
 }
@@ -82,12 +83,12 @@ export function intervalOrderError(start: YearMonth, end: YearMonth): string | n
 
 export function serviceConflictsWithReceipt(
   serviceYears: number,
-  receiptYear: number,
+  endYear: number,
   birth?: YearMonth,
 ): string | null {
   let interval;
   try {
-    interval = reconstructSimpleInterval(serviceYears, receiptYear);
+    interval = reconstructSimpleInterval(serviceYears, endYear);
   } catch {
     return "勤続年数と受取年齢が合いません";
   }

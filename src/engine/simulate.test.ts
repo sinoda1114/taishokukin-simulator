@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { parseSimulationInput } from "@/lib/parse-input";
 import { dcMinimumReceiptAgeFromMonths } from "./dc-age";
 import { buildThreePatterns } from "./patterns";
 import { defaultRuleset } from "./ruleset";
 import { searchReceiptYears } from "./search";
-import { resolveBenefitIntervals, simulate } from "./simulate";
+import { earliestDcReceiptAge, resolveBenefitIntervals, simulate } from "./simulate";
 import type { BenefitInput, SimulationInput } from "./types";
 
 const birth = { year: 1965, month: 4 };
@@ -408,8 +409,24 @@ describe("short tenure and F2 / search", () => {
     const at2040 = result.hits.find((h) => h.receiptYears.dc === 2040);
     expect(at2035?.result.totalTaxYen).toBe(1_368_544);
     expect(at2040?.result.totalTaxYen).toBe(1_368_544);
-    expect(result.best?.receiptYears.dc).toBe(2025);
-    expect(result.best?.result.totalTaxYen).toBe(556_752);
+  });
+
+  it("counts a simple-input DC only up to the receipt year when the search moves it earlier", () => {
+    const dc: BenefitInput = {
+      id: "dc",
+      kind: "dc",
+      incomeYen: 10_000_000,
+      serviceYears: 20,
+      receiptYear: 2030,
+      optimizeReceiptYear: true,
+    };
+    const at2025 = (benefit: BenefitInput) =>
+      searchReceiptYears(input([company30, benefit]), 2025).hits.find((hit) => hit.receiptYears.dc === 2025)?.result;
+    expect(at2025(dc)?.years[0].serviceYears).toBe(15);
+    expect(at2025(dc)?.totalTaxYen).toBe(710_354);
+    const endedAt60 = at2025({ ...dc, contributionEndAge: 60 });
+    expect(endedAt60?.years[0].serviceYears).toBe(20);
+    expect(endedAt60?.totalTaxYen).toBe(556_752);
   });
 
   it("starts the DC search at the deferred age when membership is under 10 years", () => {
@@ -427,9 +444,8 @@ describe("short tenure and F2 / search", () => {
       ]),
       2025,
     );
-    expect(result.combinationCount).toBe(15);
-    expect(result.hits.some((hit) => hit.receiptYears.dc === 2025)).toBe(false);
-    expect(result.hits.some((hit) => hit.receiptYears.dc === 2026)).toBe(true);
+    expect(Math.min(...result.hits.map((hit) => hit.receiptYears.dc))).toBe(2028);
+    expect(result.combinationCount).toBe(13);
   });
 
   it("does not allocate a full cartesian when several DCs are optimized", () => {
@@ -579,6 +595,103 @@ describe("receipt years that have already passed", () => {
   });
 });
 
+describe("service months that cannot count", () => {
+  const dcTo = (endYear: number): BenefitInput => ({
+    id: "dc",
+    kind: "dc",
+    incomeYen: 20_000_000,
+    intervals: [{ start: { year: 2005, month: 1 }, end: { year: endYear, month: 12 } }],
+    receiptYear: 2026,
+  });
+
+  it("ignores months after the receipt year and says so", () => {
+    const late = simulate(input([dcTo(2035)]));
+    expect(late.years[0].serviceYears).toBe(22);
+    expect(late.totalTaxYen).toBe(1_175_782);
+    expect(late.totalTaxYen).toBe(simulate(input([dcTo(2026)])).totalTaxYen);
+    expect(late.warnings.some((warning) => warning.code === "service_after_receipt_dc")).toBe(true);
+    expect(
+      simulate(input([dcTo(2026)])).warnings.some((warning) => warning.code === "service_after_receipt_dc"),
+    ).toBe(false);
+  });
+
+  it("gives no tax when the whole period is after the receipt year", () => {
+    const result = simulate(
+      input([{ ...company30, receiptYear: 2026, intervals: [{ start: { year: 2027, month: 1 }, end: { year: 2040, month: 12 } }] }]),
+    );
+    expect(result.totalTaxYen).toBeNull();
+  });
+
+  it.each([
+    { serviceYears: 10, receiptYear: 2040 },
+    { serviceYears: 6, receiptYear: 2036 },
+  ])("skips DC years before contributions start ($serviceYears years to $receiptYear)", (dcYears) => {
+    const start = dcYears.receiptYear - dcYears.serviceYears + 1;
+    const base = input([
+      { ...company30, receiptYear: 2026 },
+      { id: "dc", kind: "dc", incomeYen: 10_000_000, optimizeReceiptYear: true, ...dcYears },
+    ]);
+    const searched = searchReceiptYears(base, 2026);
+    expect(searched.best).not.toBeNull();
+    expect(searched.hits.every((hit) => hit.receiptYears.dc >= start)).toBe(true);
+    const patterns = buildThreePatterns(base, 2026);
+    expect(patterns?.find((pattern) => pattern.kind === "simultaneous")?.omittedReason).toContain("拠出期間がありません");
+  });
+
+  it("still searches when another benefit's period is entirely after its receipt year", () => {
+    const later = { ...company30, receiptYear: 2026, intervals: [{ start: { year: 2027, month: 1 }, end: { year: 2040, month: 12 } }] };
+    const base = input([later, { ...dc20, optimizeReceiptYear: true }]);
+    expect(searchReceiptYears(base, 2026).best).toBeNull();
+    expect(() => buildThreePatterns(base, 2026)).not.toThrow();
+  });
+
+  it("places a simple-input DC before the contribution end, not before the receipt", () => {
+    const dc: BenefitInput = {
+      id: "dc",
+      kind: "dc",
+      incomeYen: 10_000_000,
+      serviceYears: 20,
+      receiptYear: 2030,
+      contributionEndAge: 60,
+    };
+    expect(resolveBenefitIntervals(dc, birth)).toEqual([
+      { start: { year: 2006, month: 1 }, end: { year: 2025, month: 12 } },
+    ]);
+  });
+
+  it("does not let a 0 yen row change the tax of the same year", () => {
+    const company: BenefitInput = {
+      id: "company",
+      kind: "company",
+      incomeYen: 20_000_000,
+      serviceYears: 10,
+      receiptYear: 2030,
+    };
+    const unpaid = (serviceYears: number, receiptYear = 2030): BenefitInput => ({
+      id: "extra",
+      kind: "other",
+      incomeYen: 0,
+      serviceYears,
+      receiptYear,
+      disability: true,
+    });
+    expect(simulate(input([company])).totalTaxYen).toBe(2_029_284);
+    expect(simulate(input([company, unpaid(40)])).totalTaxYen).toBe(2_029_284);
+    expect(simulate(input([company, unpaid(3)])).totalTaxYen).toBe(2_029_284);
+    expect(simulate(input([company, unpaid(3, 2032)])).totalTaxYen).toBe(2_029_284);
+  });
+
+  it("rejects a reversed interval even when another interval covers it", () => {
+    const reversed = { start: { year: 2015, month: 1 }, end: { year: 2010, month: 1 } };
+    expect(() =>
+      simulate(input([{ ...company30, intervals: [...(company30.intervals ?? []), reversed] }])),
+    ).toThrow("終了が開始より前");
+    expect(() =>
+      parseSimulationInput(input([{ ...company30, intervals: [...(company30.intervals ?? []), reversed] }])),
+    ).toThrow();
+  });
+});
+
 describe("receipt age and contribution end", () => {
   it("does not tax a DC receipt under the eligible age", () => {
     const result = simulate(
@@ -724,5 +837,61 @@ describe("receipt age and contribution end", () => {
     expect(result.years[0]?.serviceYears).toBe(20);
     expect(result.years[0]?.statutoryDeductionYen).toBe(8_000_000);
     expect(result.warnings.some((warning) => warning.message.includes("見込み受取額は固定"))).toBe(true);
+  });
+
+  it("does not extend a DC across a gap when the search and patterns reuse resolved periods", () => {
+    const dc: BenefitInput = {
+      id: "dc",
+      kind: "dc",
+      incomeYen: 20_000_000,
+      intervals: [
+        { start: { year: 2000, month: 1 }, end: { year: 2010, month: 12 } },
+        { start: { year: 2030, month: 1 }, end: { year: 2040, month: 12 } },
+      ],
+      receiptYear: 2026,
+      contributionEndAge: 60,
+    };
+    const direct = simulate(input([dc]));
+    expect(direct.years[0]?.serviceYears).toBe(11);
+    expect(searchReceiptYears(input([dc]), 2026).best?.result.totalTaxYen).toBe(direct.totalTaxYen);
+
+    const patterns = buildThreePatterns(input([{ ...company30, receiptYear: 2026 }, dc]), 2026);
+    const same = patterns?.find((pattern) => pattern.kind === "simultaneous");
+    const both = simulate(input([{ ...company30, receiptYear: 2026 }, dc]));
+    expect(same?.result?.totalTaxYen).toBe(both.totalTaxYen);
+  });
+
+  it("finds the first receipt age from the periods that end by that age", () => {
+    const dc: BenefitInput = {
+      id: "dc",
+      kind: "dc",
+      incomeYen: 10_000_000,
+      intervals: [{ start: { year: 2020, month: 1 }, end: { year: 2029, month: 12 } }],
+      receiptYear: 2025,
+    };
+    // 60歳(2025年)で6年、61歳で7年、62歳で8年。62歳から受け取れる。
+    expect(earliestDcReceiptAge(dc, birth)).toBe(62);
+    expect(simulate(input([{ ...dc, receiptYear: 2026 }])).totalTaxYen).toBeNull();
+    expect(simulate(input([{ ...dc, receiptYear: 2027 }])).totalTaxYen).not.toBeNull();
+  });
+
+  it("keeps a year uncalculated when the only paid benefit is blocked and a zero-yen one is added", () => {
+    const blocked: BenefitInput = {
+      id: "dc",
+      kind: "dc",
+      incomeYen: 10_000_000,
+      serviceYears: 3,
+      receiptYear: 2025,
+    };
+    const empty: BenefitInput = {
+      id: "company",
+      kind: "company",
+      incomeYen: 0,
+      serviceYears: 30,
+      receiptYear: 2025,
+    };
+    const result = simulate(input([blocked, empty]));
+    expect(result.years[0]?.status).toBe("receipt_ineligible");
+    expect(result.totalTaxYen).toBeNull();
   });
 });

@@ -6,15 +6,16 @@ import {
   CONSULT_VERIFY_FAILED,
 } from "@/lib/consult-copy";
 import { isValidConsultPass, issueConsultPass, readConsultPassCookie } from "@/lib/consult-pass";
+import { clientIp, SHARED_IP } from "@/lib/client-ip";
 import {
-  createQuotaRules,
+  createConsultQuotaRules,
   quotaIpKey,
   readUpstashConfig,
-  takeConsultQuota,
-  type ConsultEnv,
+  takeQuota,
+  type QuotaEnv,
   type QuotaRule,
   type UpstashConfig,
-} from "@/lib/consult-quota";
+} from "@/lib/quota";
 
 export type ConsultDenial = { status: 403 | 429 | 503; error: string; code?: "turnstile_required" };
 
@@ -22,13 +23,12 @@ export type ConsultDenial = { status: 403 | 429 | 503; error: string; code?: "tu
 export type ConsultGuardResult = { denial: ConsultDenial | null; issuedPass: string | null };
 
 export type ConsultGuardDeps = {
-  env: ConsultEnv;
+  env: QuotaEnv;
   quotaRules: (config: UpstashConfig) => QuotaRule[];
 };
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const SITEVERIFY_TIMEOUT_MS = 5000;
-const SHARED_IP = "unknown";
 
 const UNAVAILABLE: ConsultDenial = { status: 503, error: CONSULT_UNAVAILABLE };
 
@@ -36,18 +36,11 @@ let cachedRules: { config: UpstashConfig; rules: QuotaRule[] } | null = null;
 
 function cachedQuotaRules(config: UpstashConfig): QuotaRule[] {
   const same = cachedRules?.config.url === config.url && cachedRules.config.token === config.token;
-  if (!same || !cachedRules) cachedRules = { config, rules: createQuotaRules(config) };
+  if (!same || !cachedRules) cachedRules = { config, rules: createConsultQuotaRules(config) };
   return cachedRules.rules;
 }
 
 const defaultDeps = (): ConsultGuardDeps => ({ env: process.env, quotaRules: cachedQuotaRules });
-
-export function consultClientIp(headers: Headers): string {
-  const realIp = headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
-  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || SHARED_IP;
-}
 
 async function verifyTurnstile(secret: string, token: string, ip: string): Promise<boolean> {
   const form = new URLSearchParams({ secret, response: token });
@@ -85,7 +78,7 @@ async function checkQuota(deps: ConsultGuardDeps, ip: string): Promise<ConsultDe
   const config = readUpstashConfig(deps.env);
   if (!config) return UNAVAILABLE;
   try {
-    const verdict = await takeConsultQuota(deps.quotaRules(config), ip);
+    const verdict = await takeQuota(deps.quotaRules(config), ip);
     if (verdict === "busy") return { status: 429, error: CONSULT_BUSY };
     if (verdict === "daily") return { status: 429, error: CONSULT_DAILY_LIMIT };
     return null;
@@ -107,7 +100,7 @@ export async function guardConsult(
 ): Promise<ConsultGuardResult> {
   if (!deps.env.VERCEL_ENV?.trim()) return { denial: null, issuedPass: null };
 
-  const ip = consultClientIp(input.headers);
+  const ip = clientIp(input.headers);
   const secret = deps.env.TURNSTILE_SECRET_KEY?.trim();
   if (!secret) return { denial: UNAVAILABLE, issuedPass: null };
   const human = await checkHuman(secret, input, ip);

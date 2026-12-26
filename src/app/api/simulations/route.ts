@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { getCurrentUser } from "@/auth/getCurrentUser";
 import { parseSimulationInput } from "@/lib/parse-input";
+import { saveDenial } from "@/lib/save-guard";
 import { logUsage, saveSimulation } from "@/lib/simulations";
 
 export async function POST(request: Request) {
@@ -11,6 +12,10 @@ export async function POST(request: Request) {
     raw = await request.json();
   } catch {
     return NextResponse.json({ error: "JSON が読めません" }, { status: 400 });
+  }
+  const denial = await saveDenial(request.headers);
+  if (denial) {
+    return NextResponse.json({ error: denial }, { status: 429 });
   }
   try {
     const input = parseSimulationInput(raw);

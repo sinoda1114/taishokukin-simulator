@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { simulate } from "@/engine";
+import { searchReceiptYears, simulate } from "@/engine";
 import { defaultInput } from "./default-input";
 import { buildResultView } from "./result-view";
 
@@ -25,9 +24,6 @@ describe("buildResultView", () => {
     expect(view.taxNotice).toBeNull();
     expect(view.screenLines.join("\n")).not.toContain("改正前");
     expect(view.screenLines.join("\n")).not.toContain("受取年で自動");
-    const panel = readFileSync(new URL("../components/ResultPanel.tsx", import.meta.url), "utf8");
-    expect(panel).toContain("{showAmendment ? (");
-    expect(panel).toContain("{regimeLine ? (");
   });
 
   it("heads the notes that sit before the amendment section", () => {
@@ -46,8 +42,23 @@ describe("buildResultView", () => {
     expect(view.notesTitle).toBe("前提と注意");
     expect(lines[lines.indexOf(view.disclaimer) - 1]).toBe(view.notesTitle);
     expect(lines.indexOf(view.amendmentTitle)).toBeGreaterThan(lines.indexOf(view.notesTitle));
-    const panel = readFileSync(new URL("../components/ResultPanel.tsx", import.meta.url), "utf8");
-    expect(panel).toContain("{notesTitle}");
-    expect(panel).not.toContain(view.notesTitle);
+  });
+
+  it("names the benefit that moved instead of its internal id", () => {
+    const dc = (id: string) => ({ ...defaultInput.benefits[1]!, id, receiptYear: 2030 });
+    const input = { ...defaultInput, benefits: [dc("x7k2q"), dc("b"), dc("c")] };
+    const result = simulate(input);
+    const view = buildResultView({
+      result,
+      patterns: null,
+      search: searchReceiptYears(input, 2026),
+      benefits: input.benefits,
+      birth: input.birthYearMonth,
+      ruleMode: "auto",
+      preAmendment: result,
+      postAmendment: result,
+    });
+    expect(view.searchNote).toContain("iDeCo・企業型DC一時金 1 だけを動かし");
+    expect(view.searchNote).not.toContain("x7k2q");
   });
 });

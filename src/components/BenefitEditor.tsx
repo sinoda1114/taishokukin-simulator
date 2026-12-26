@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Group, Paper, Select, Stack, Text } from "@mantine/core";
-import { ageInCalendarYear, totalMonths, yearOfAge, type BenefitInput, type YearMonth } from "@/engine";
+import { ageInCalendarYear, earliestDcReceiptAge, resolveBenefitIntervals, simpleEndYear, yearOfAge, type BenefitInput, type YearMonth } from "@/engine";
 import { IntInput } from "./IntInput";
 import { IntPickerField } from "./IntPickerField";
 import { ReceiptAgeField } from "./ReceiptAgeField";
@@ -93,8 +93,12 @@ export function BenefitEditor({
     );
   }, [benefit.intervals]);
 
-  const membershipMonths =
-    benefit.intervals && benefit.intervals.length > 0 ? totalMonths(benefit.intervals) : undefined;
+  const earliestDcAge = useMemo(() => {
+    if (benefit.kind !== "dc" || !birth || !benefit.intervals?.length) return undefined;
+    // 終了が開始より前の区間は、区間の欄でエラーを出す。
+    if (benefit.intervals.some((interval) => intervalOrderError(interval.start, interval.end))) return undefined;
+    return earliestDcReceiptAge(benefit, birth);
+  }, [benefit, birth]);
   const receiptAge = birth ? ageInCalendarYear(birth, benefit.receiptYear) : null;
   const endBounds = contributionEndBounds(benefit.kind === "dc" ? receiptAge : null);
 
@@ -105,7 +109,7 @@ export function BenefitEditor({
     const ageContext = {
       kind: benefit.kind,
       serviceYears: benefit.serviceYears,
-      membershipMonths,
+      earliestDcAge,
     };
     if (!useIntervals) {
       const service = parseServiceYears(serviceRaw);
@@ -118,7 +122,7 @@ export function BenefitEditor({
       if (service.ok && parsedAge.ok && birth) {
         const conflict = serviceConflictsWithReceipt(
           service.value,
-          receiptYearFromAge(birth.year, parsedAge.value),
+          simpleEndYear({ ...benefit, receiptYear: receiptYearFromAge(birth.year, parsedAge.value) }, birth),
           birth,
         );
         if (conflict) next.age = conflict;
@@ -149,7 +153,7 @@ export function BenefitEditor({
       if (!endAge.ok) next.endAge = endAge.error;
     }
     return next;
-  }, [ageRaw, benefit, birth, endAgeRaw, incomeRaw, intervalDrafts, membershipMonths, serviceRaw, useIntervals]);
+  }, [ageRaw, benefit, birth, endAgeRaw, incomeRaw, intervalDrafts, earliestDcAge, serviceRaw, useIntervals]);
 
   const reportedOk = useRef<boolean | null>(null);
   useEffect(() => {
@@ -165,7 +169,7 @@ export function BenefitEditor({
     const parsed = parseReceiptAge(raw, birth.year, {
       kind: benefit.kind,
       serviceYears: benefit.serviceYears,
-      membershipMonths,
+      earliestDcAge,
     });
     if (parsed.ok) onChange({ receiptYear: yearOfAge(birth, parsed.value) });
   }
@@ -243,7 +247,7 @@ export function BenefitEditor({
           birthYear={birth?.year ?? null}
           kind={benefit.kind}
           serviceYears={benefit.serviceYears}
-          membershipMonths={membershipMonths}
+          earliestDcAge={earliestDcAge}
           error={errors.age}
           onChange={commitAge}
         />
@@ -389,15 +393,10 @@ export function BenefitEditor({
           onChange={(e) => {
             if (e.currentTarget.checked) {
               onChange({
-                intervals: [
-                  {
-                    start: {
-                      year: benefit.receiptYear - (benefit.serviceYears ?? 20) + 1,
-                      month: 1,
-                    },
-                    end: { year: benefit.receiptYear, month: 12 },
-                  },
-                ],
+                intervals: resolveBenefitIntervals(
+                  { ...benefit, intervals: undefined, serviceYears: benefit.serviceYears ?? 20 },
+                  birth,
+                ),
               });
             } else {
               onChange({ intervals: undefined, serviceYears: benefit.serviceYears ?? 20 });

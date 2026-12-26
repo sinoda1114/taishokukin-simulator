@@ -14,6 +14,8 @@ type Props = {
   kind?: BenefitKind;
   serviceYears?: number;
   membershipMonths?: number;
+  /** 期間から求めた、受け取れる最初の年齢。指定があれば加入月数より優先する。 */
+  earliestDcAge?: number;
   label?: string;
 };
 
@@ -25,12 +27,13 @@ export function ReceiptAgeField({
   kind = "company",
   serviceYears = 10,
   membershipMonths,
+  earliestDcAge,
   label = "受取年齢",
 }: Props) {
   const range =
     birthYear === null
       ? { min: RECEIPT_AGE_MIN, max: FIELD_RANGES.receiptYear.max - FIELD_RANGES.birthYear.min }
-      : receiptAgeRange(birthYear, kind, serviceYears, membershipMonths);
+      : receiptAgeRange(birthYear, kind, serviceYears, membershipMonths, earliestDcAge);
   const parsed = /^\d+$/.test(value.trim()) ? Number(value.trim()) : null;
   const year =
     birthYear !== null && parsed !== null && parsed >= range.min && parsed <= range.max

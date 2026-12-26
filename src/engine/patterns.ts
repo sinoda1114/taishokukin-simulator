@@ -89,11 +89,12 @@ export function buildThreePatterns(
 
   return rows.map((row) => {
     let omitted: string | undefined;
-    const minAge = birth
-      ? dcMinimumReceiptAgeFromMonths(membershipMonthsAtReceipt(dc, birth, row.dcYear), ruleset)
-      : ruleset.dcReceiptAgeMin;
+    const months = membershipMonthsAtReceipt(dc, birth, row.dcYear);
+    const minAge = birth ? dcMinimumReceiptAgeFromMonths(months, ruleset) : ruleset.dcReceiptAgeMin;
     if (row.dcYear < currentYear) {
       omitted = `${row.dcYear}年は過ぎているため、iDeCoの受取年に選べません`;
+    } else if (months === 0) {
+      omitted = `${row.dcYear}年までに、iDeCoの拠出期間がありません`;
     } else if (!canDc(row.dcYear)) {
       omitted = `iDeCoの受取可能年（${minAge}〜${ruleset.dcReceiptAgeMax}歳の暦年）に入りません`;
     } else if (row.kind === "company_first" && row.dcYear <= row.companyYear) {
