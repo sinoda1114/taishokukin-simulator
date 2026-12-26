@@ -19,13 +19,15 @@ export const SEARCH_COMBINATION_CAP = 400;
 function candidateYears(
   benefit: BenefitInput,
   input: SimulationInput,
+  currentYear: number,
   ruleset: TaxRuleset,
 ): number[] {
   if (!benefit.optimizeReceiptYear || benefit.kind !== "dc" || !input.birthYearMonth) {
     return [benefit.receiptYear];
   }
-  return dcReceiptYears(input.birthYearMonth.year, ruleset).filter((year) =>
-    dcReceiptAgeAllowed(benefit, year, input.birthYearMonth, ruleset),
+  return dcReceiptYears(input.birthYearMonth.year, ruleset).filter(
+    (year) =>
+      year >= currentYear && dcReceiptAgeAllowed(benefit, year, input.birthYearMonth, ruleset),
   );
 }
 
@@ -60,7 +62,8 @@ function planReceiptYears(
   const firstMulti = fullLists.findIndex((years) => years.length > 1);
   const lists = fullLists.map((years, index) => {
     if (!truncated || years.length <= 1 || index === firstMulti) return years;
-    return [benefits[index].receiptYear];
+    const pinned = benefits[index].receiptYear;
+    return [years.find((year) => year >= pinned) ?? years[years.length - 1]];
   });
   const variedBenefitIds: string[] = [];
   for (let index = 0; index < lists.length; index += 1) {
@@ -77,11 +80,13 @@ function earlierReceipt(hit: SearchHit): number {
   return Math.min(...Object.values(hit.receiptYears));
 }
 
+/** 動かす受取年の候補は currentYear 以後だけ。固定の受取年は過去でもそのまま使う。 */
 export function searchReceiptYears(
   input: SimulationInput,
+  currentYear: number,
   ruleset: TaxRuleset = defaultRuleset,
 ): SearchResult {
-  const fullLists = input.benefits.map((benefit) => candidateYears(benefit, input, ruleset));
+  const fullLists = input.benefits.map((benefit) => candidateYears(benefit, input, currentYear, ruleset));
   const plan = planReceiptYears(input.benefits, fullLists);
 
   const hits: SearchHit[] = cartesian(plan.lists).map((years) => {

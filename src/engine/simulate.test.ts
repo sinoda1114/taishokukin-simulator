@@ -360,14 +360,14 @@ describe("short tenure and F2 / search", () => {
   });
 
   it("builds three patterns only for company + DC", () => {
-    const patterns = buildThreePatterns(input([company30, dc20]));
+    const patterns = buildThreePatterns(input([company30, dc20]), 2025);
     expect(patterns).not.toBeNull();
     expect(patterns?.map((p) => p.kind)).toEqual([
       "simultaneous",
       "company_first",
       "dc_first",
     ]);
-    expect(buildThreePatterns(input([company30]))).toBeNull();
+    expect(buildThreePatterns(input([company30]), 2025)).toBeNull();
   });
 
   it("searches DC years 60-75 and picks a minimum-tax year", () => {
@@ -376,6 +376,7 @@ describe("short tenure and F2 / search", () => {
         company30,
         { ...dc20, optimizeReceiptYear: true },
       ]),
+      2025,
     );
     expect(result.best).not.toBeNull();
     expect(result.combinationCount).toBe(16);
@@ -401,6 +402,7 @@ describe("short tenure and F2 / search", () => {
           optimizeReceiptYear: true,
         },
       ]),
+      2025,
     );
     const at2035 = result.hits.find((h) => h.receiptYears.dc === 2035);
     const at2040 = result.hits.find((h) => h.receiptYears.dc === 2040);
@@ -423,6 +425,7 @@ describe("short tenure and F2 / search", () => {
           optimizeReceiptYear: true,
         },
       ]),
+      2025,
     );
     expect(result.combinationCount).toBe(15);
     expect(result.hits.some((hit) => hit.receiptYears.dc === 2025)).toBe(false);
@@ -438,7 +441,7 @@ describe("short tenure and F2 / search", () => {
       receiptYear: 2030,
       optimizeReceiptYear: true,
     });
-    const result = searchReceiptYears(input([dc("a"), dc("b"), dc("c")]));
+    const result = searchReceiptYears(input([dc("a"), dc("b"), dc("c")]), 2025);
     expect(result.combinationCount).toBe(16 * 16 * 16);
     expect(result.truncated).toBe(true);
     expect(result.variedBenefitIds).toEqual(["a"]);
@@ -458,7 +461,7 @@ describe("short tenure and F2 / search", () => {
       receiptYear: 2030,
       optimizeReceiptYear: true,
     };
-    const result = searchReceiptYears(input([dc, { ...dc }, { ...dc }]));
+    const result = searchReceiptYears(input([dc, { ...dc }, { ...dc }]), 2025);
     expect(result.truncated).toBe(true);
     expect(result.variedBenefitIds).toEqual(["a"]);
     expect(result.hits.length).toBeLessThanOrEqual(16);
@@ -483,7 +486,7 @@ describe("short tenure and F2 / search", () => {
       optimizeReceiptYear: true,
     };
     const result = searchReceiptYears(
-      input([long("a"), long("b"), long("c"), long("d"), long("e"), long("f"), single]),
+      input([long("a"), long("b"), long("c"), long("d"), long("e"), long("f"), single]), 2025,
       ruleset,
     );
     expect(result.combinationCount).toBe(3 ** 6);
@@ -506,15 +509,73 @@ describe("short tenure and F2 / search", () => {
       contributionEndAge: 62,
       optimizeReceiptYear: true,
     };
-    const searched = searchReceiptYears(input([company30, dc]));
+    const searched = searchReceiptYears(input([company30, dc]), 2025);
     expect(searched.hits.some((hit) => hit.receiptYears.dc === 2025)).toBe(false);
     expect(searched.hits.some((hit) => hit.result.totalTaxYen === 1_237_074)).toBe(false);
-    const patterns = buildThreePatterns(input([company30, dc]));
+    const patterns = buildThreePatterns(input([company30, dc]), 2025);
     const first = patterns?.find((pattern) => pattern.kind === "dc_first");
     expect(first?.omittedReason).toBeUndefined();
     expect(first?.input.benefits.find((benefit) => benefit.kind === "dc")?.receiptYear).toBe(2026);
     expect(first?.result?.totalTaxYen).not.toBe(1_237_074);
     expect(first?.result?.totalTaxYen).not.toBeNull();
+  });
+});
+
+describe("receipt years that have already passed", () => {
+  const dcInput = (receiptYear: number, optimizeReceiptYear: boolean, id = "dc"): BenefitInput => ({
+    id,
+    kind: "dc",
+    incomeYen: 10_000_000,
+    serviceYears: 20,
+    receiptYear,
+    optimizeReceiptYear,
+  });
+  const companyAt = (receiptYear: number): BenefitInput => ({ ...company30, receiptYear });
+
+  it("searches from the current year, which stays selectable", () => {
+    const result = searchReceiptYears(input([company30, dcInput(2025, true)]), 2026);
+    expect(result.combinationCount).toBe(15);
+    expect(Math.min(...result.hits.map((hit) => hit.receiptYears.dc))).toBe(2026);
+    expect(result.best?.receiptYears.dc).toBe(2031);
+    expect(result.best?.result.totalTaxYen).toBe(1_368_544);
+  });
+
+  it("has no candidate once the last eligible year has passed", () => {
+    const result = searchReceiptYears(input([company30, dcInput(2025, true)]), 2041);
+    expect(result.hits).toEqual([]);
+    expect(result.best).toBeNull();
+  });
+
+  it("does not pin another optimized DC to a past year when the search is truncated", () => {
+    const result = searchReceiptYears(
+      input([dcInput(2025, true, "a"), dcInput(2025, true, "b"), dcInput(2025, true, "c")]),
+      2026,
+    );
+    expect(result.truncated).toBe(true);
+    expect(result.hits.length).toBeGreaterThan(0);
+    expect(result.hits.every((hit) => Object.values(hit.receiptYears).every((year) => year >= 2026))).toBe(true);
+  });
+
+  it("starts the DC-first pattern in the current year", () => {
+    const patterns = buildThreePatterns(input([company30, dcInput(2025, true)]), 2026);
+    const first = patterns?.find((pattern) => pattern.kind === "dc_first");
+    expect(first?.omittedReason).toBeUndefined();
+    expect(first?.input.benefits[1].receiptYear).toBe(2026);
+  });
+
+  it("omits patterns that would move the DC into a past year", () => {
+    const patterns = buildThreePatterns(input([companyAt(2025), dcInput(2025, true)]), 2026);
+    const byKind = Object.fromEntries((patterns ?? []).map((pattern) => [pattern.kind, pattern]));
+    expect(byKind.simultaneous.result).toBeUndefined();
+    expect(byKind.simultaneous.omittedReason).toContain("2025年は過ぎている");
+    expect(byKind.dc_first.result).toBeUndefined();
+    expect(byKind.company_first.input.benefits[1].receiptYear).toBe(2026);
+    expect(byKind.company_first.result?.totalTaxYen).not.toBeNull();
+  });
+
+  it("offers no patterns for a DC already received in a past year", () => {
+    expect(buildThreePatterns(input([company30, dcInput(2025, false)]), 2026)).toBeNull();
+    expect(buildThreePatterns(input([company30, dcInput(2026, false)]), 2026)).toHaveLength(3);
   });
 });
 

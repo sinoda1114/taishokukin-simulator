@@ -16,8 +16,8 @@ function resultsScreen(input = defaultInput): ConsultScreen {
     result: simulate(input),
     preAmendment: simulate({ ...input, ruleMode: "pre_2026" }),
     postAmendment: simulate({ ...input, ruleMode: "post_2026" }),
-    patterns: buildThreePatterns(input),
-    search: searchReceiptYears(input),
+    patterns: buildThreePatterns(input, 2025),
+    search: searchReceiptYears(input, 2025),
   };
 }
 

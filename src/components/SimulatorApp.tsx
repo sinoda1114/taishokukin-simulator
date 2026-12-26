@@ -96,9 +96,9 @@ export function SimulatorApp({ initialInput, shareToken }: Props) {
         result: simulate(parsed),
         preAmendment: simulate({ ...parsed, ruleMode: "pre_2026" }),
         postAmendment: simulate({ ...parsed, ruleMode: "post_2026" }),
-        patterns: buildThreePatterns(parsed),
+        patterns: buildThreePatterns(parsed, calendarYear),
         search: parsed.benefits.some((b) => b.optimizeReceiptYear)
-          ? searchReceiptYears(parsed)
+          ? searchReceiptYears(parsed, calendarYear)
           : null,
         error: "",
       };
@@ -112,7 +112,7 @@ export function SimulatorApp({ initialInput, shareToken }: Props) {
         error: "入力が不正です。年数・金額を確認してください。",
       };
     }
-  }, [benefitsValid, birthValid, input]);
+  }, [benefitsValid, birthValid, calendarYear, input]);
 
   const consultSummary = useMemo(
     () =>
