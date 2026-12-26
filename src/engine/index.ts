@@ -3,7 +3,6 @@ export {
   simulate,
   resolveBenefits,
   resolveBenefitIntervals,
-  freezeServiceIntervals,
   benefitAtReceiptYear,
   membershipMonthsAtReceipt,
   dcReceiptAgeAllowed,

@@ -163,16 +163,17 @@ function buildYearRows(years: SimulationResult["years"]): YearRowView[] {
   });
 }
 
+function benefitCaption(id: string, benefits: BenefitInput[]): string {
+  const index = benefits.findIndex((item) => item.id === id);
+  const benefit = benefits[index];
+  if (!benefit) return id;
+  const clash = benefits.filter((item) => item.kind === benefit.kind).length > 1;
+  return `${KIND_LABELS[benefit.kind]}${clash ? ` ${index + 1}` : ""}`;
+}
+
 function receiptCaption(receiptYears: Record<string, number>, benefits: BenefitInput[]): string {
   return Object.entries(receiptYears)
-    .map(([id, year]) => {
-      const index = benefits.findIndex((item) => item.id === id);
-      const benefit = index >= 0 ? benefits[index] : undefined;
-      const name = benefit ? KIND_LABELS[benefit.kind] : id;
-      const clash =
-        benefit !== undefined && benefits.filter((item) => item.kind === benefit.kind).length > 1;
-      return `${name}${clash ? ` ${index + 1}` : ""} ${year}年`;
-    })
+    .map(([id, year]) => `${benefitCaption(id, benefits)} ${year}年`)
     .join("、");
 }
 
@@ -375,7 +376,7 @@ export function buildResultView(args: {
       ? search.truncated
         ? `組合せが ${search.combinationCount} あるため、${
             search.variedBenefitIds.length > 0
-              ? `${search.variedBenefitIds.join("、")} だけを動かし、他は入力の受取年（選べない年なら、選べる最初の年）に固定しました。`
+              ? `${search.variedBenefitIds.map((id) => benefitCaption(id, benefits)).join("、")} だけを動かし、他は入力の受取年（選べない年なら、選べる最初の年）に固定しました。`
               : "探索範囲を絞りました。"
           }税額最小は全探索ではありません。`
         : `${search.combinationCount} 通り（過ぎた年は除きます）。税額が小さい順、同額なら受取が早い順です。`

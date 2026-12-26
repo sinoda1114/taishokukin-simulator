@@ -32,7 +32,10 @@ function inputLines(screen: ConsultScreen): string[] {
   lines.push(`適用ルール: ${RULE_MODE_LABELS[screen.ruleMode]}`);
   lines.push("手当:");
   screen.benefits.forEach((benefit, index) => {
-    const service = benefit.serviceYears !== undefined ? `${benefit.serviceYears}年` : "年数は年次の内訳を参照";
+    const service =
+      benefit.serviceYears !== undefined && !benefit.intervals?.length
+        ? `${benefit.serviceYears}年`
+        : "年数は年次の内訳を参照";
     const optimize = benefit.optimizeReceiptYear ? " 受取年を探索する" : "";
     lines.push(
       `- ${benefitName(benefit, screen.benefits, index)} 収入 ${formatYen(benefit.incomeYen)} 勤続 ${service} 受取年 ${benefit.receiptYear}年${optimize}`,

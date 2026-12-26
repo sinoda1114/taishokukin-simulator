@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 import {
   defaultRuleset,
   simulate,
@@ -11,7 +10,7 @@ import {
 } from "@/engine";
 import { getDb } from "@/db/client";
 import { simulations, taxRulesets, usageEvents } from "@/db/schema";
-import { kindSchema, parseSimulationInput, parseTaxRuleset } from "@/lib/parse-input";
+import { parseSimulationInput, parseTaxRuleset } from "@/lib/parse-input";
 
 function now() {
   return new Date();
@@ -29,13 +28,16 @@ export async function seedRulesetIfNeeded(): Promise<void> {
     .where(eq(taxRulesets.version, defaultRuleset.version))
     .limit(1);
   if (existing.length > 0) return;
-  await db.insert(taxRulesets).values({
-    version: defaultRuleset.version,
-    effectiveFrom: "2026-01-01",
-    payloadJson: JSON.stringify(defaultRuleset),
-    note: "MVP seed",
-    createdAt: now(),
-  });
+  await db
+    .insert(taxRulesets)
+    .values({
+      version: defaultRuleset.version,
+      effectiveFrom: "2026-01-01",
+      payloadJson: JSON.stringify(defaultRuleset),
+      note: "MVP seed",
+      createdAt: now(),
+    })
+    .onConflictDoNothing();
 }
 
 export async function loadRuleset(): Promise<TaxRuleset> {
@@ -59,7 +61,6 @@ export async function saveSimulation(input: SimulationInput): Promise<{
   token: string;
   result: SimulationResult;
 }> {
-  await seedRulesetIfNeeded();
   const ruleset = await loadRuleset();
   const result = simulate(input, ruleset);
   const token = id(24);
@@ -102,20 +103,8 @@ export async function loadSimulation(token: string): Promise<{
   }
 }
 
-export const usageEventTypeSchema = z.enum(["save", "calculate", "view"]);
-
-export const usagePayloadSchema = z.object({
-  benefitCount: z.number().int().min(0).max(6),
-  kinds: z.array(kindSchema).max(6),
-});
-
-export const usageEventSchema = z.object({
-  eventType: usageEventTypeSchema,
-  payload: usagePayloadSchema.optional(),
-});
-
 export async function logUsage(
-  eventType: z.infer<typeof usageEventTypeSchema>,
+  eventType: "save",
   payload: { benefitCount: number; kinds: BenefitKind[] },
 ): Promise<void> {
   try {

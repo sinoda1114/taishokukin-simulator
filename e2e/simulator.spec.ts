@@ -552,3 +552,22 @@ test("partial year digits open the 2000s, not 1920", async ({ page }) => {
   await expect(page.getByRole("option", { name: "1920年" })).toHaveCount(0);
 });
 
+test("adding an empty allowance or months after the receipt year does not lower the tax", async ({ page }) => {
+  await startFromInputs(page);
+  const total = page.locator(".ledger-cell", { hasText: "現在の入力" }).locator(".figure");
+  await page.getByRole("button", { name: "手当 2 を削除" }).click();
+  await page.getByRole("textbox", { name: "勤続年数" }).click();
+  await page.getByRole("textbox", { name: "勤続年数" }).fill("10");
+  await page.getByRole("option", { name: "10年", exact: true }).click();
+  await expect(total).toHaveText("2,029,284円");
+  await page.getByRole("button", { name: "手当を追加する（最大6件）" }).click();
+  await expect(page.getByRole("button", { name: "手当 2 を削除" })).toBeVisible();
+  await expect(total).toHaveText("2,029,284円");
+  await page.getByRole("button", { name: "手当 2 を削除" }).click();
+  await page.getByRole("checkbox", { name: "勤続期間を年月で入れる" }).check();
+  await page.getByRole("textbox", { name: "終了年" }).click();
+  await page.getByRole("textbox", { name: "終了年" }).fill("2045");
+  await page.getByRole("option", { name: "2045年" }).click();
+  await expect(page.getByText("受取年（2025年）より後は控除に入れていません")).toBeVisible();
+  await expect(total).toHaveText("2,029,284円");
+});

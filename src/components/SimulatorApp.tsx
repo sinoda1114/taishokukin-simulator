@@ -283,7 +283,7 @@ export function SimulatorApp({ initialInput, shareToken }: Props) {
               }}
             />
             <Text size="sm" c="dimmed">
-              簡易の勤続年数は、受取年の12月から遡った期間です。探索と3行比較では受取年だけを動かします。
+              簡易の勤続年数は、受取年の12月から遡った期間です。拠出終了年齢を受取より前にすると、その年の12月から遡ります。探索と3行比較では受取年だけを動かし、受取年より後の期間は数えません。
             </Text>
             {input.benefits.map((benefit, index) => (
               <BenefitEditor

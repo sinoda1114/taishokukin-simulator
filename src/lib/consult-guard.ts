@@ -6,6 +6,7 @@ import {
   CONSULT_VERIFY_FAILED,
 } from "@/lib/consult-copy";
 import { isValidConsultPass, issueConsultPass, readConsultPassCookie } from "@/lib/consult-pass";
+import { clientIp, SHARED_IP } from "@/lib/client-ip";
 import {
   createQuotaRules,
   quotaIpKey,
@@ -28,7 +29,6 @@ export type ConsultGuardDeps = {
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const SITEVERIFY_TIMEOUT_MS = 5000;
-const SHARED_IP = "unknown";
 
 const UNAVAILABLE: ConsultDenial = { status: 503, error: CONSULT_UNAVAILABLE };
 
@@ -41,13 +41,6 @@ function cachedQuotaRules(config: UpstashConfig): QuotaRule[] {
 }
 
 const defaultDeps = (): ConsultGuardDeps => ({ env: process.env, quotaRules: cachedQuotaRules });
-
-export function consultClientIp(headers: Headers): string {
-  const realIp = headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
-  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || SHARED_IP;
-}
 
 async function verifyTurnstile(secret: string, token: string, ip: string): Promise<boolean> {
   const form = new URLSearchParams({ secret, response: token });
@@ -107,7 +100,7 @@ export async function guardConsult(
 ): Promise<ConsultGuardResult> {
   if (!deps.env.VERCEL_ENV?.trim()) return { denial: null, issuedPass: null };
 
-  const ip = consultClientIp(input.headers);
+  const ip = clientIp(input.headers);
   const secret = deps.env.TURNSTILE_SECRET_KEY?.trim();
   if (!secret) return { denial: UNAVAILABLE, issuedPass: null };
   const human = await checkHuman(secret, input, ip);

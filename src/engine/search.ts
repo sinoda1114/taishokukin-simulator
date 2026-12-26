@@ -1,7 +1,6 @@
 import { dcReceiptYears } from "./explain";
 import { defaultRuleset } from "./ruleset";
 import {
-  ageInCalendarYear,
   benefitAtReceiptYear,
   dcReceiptAgeAllowed,
   simulate,
@@ -113,12 +112,4 @@ export function searchReceiptYears(
     combinationCount: plan.combinationCount,
     variedBenefitIds: plan.variedBenefitIds,
   };
-}
-
-export function dcAgeAtYear(
-  input: SimulationInput,
-  year: number,
-): number | null {
-  if (!input.birthYearMonth) return null;
-  return ageInCalendarYear(input.birthYearMonth, year);
 }

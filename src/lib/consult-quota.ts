@@ -19,7 +19,6 @@ export type ConsultEnv = Readonly<Record<string, string | undefined>>;
 
 type RatelimitConfig = ConstructorParameters<typeof Ratelimit>[0];
 
-const KEY_PREFIX = "taishoku:consult";
 const APP_IDENTIFIER = "all";
 const REDIS_TIMEOUT_MS = 3000;
 
@@ -29,27 +28,39 @@ export function readUpstashConfig(env: ConsultEnv): UpstashConfig | null {
   return url && token ? { url, token } : null;
 }
 
-export function createQuotaRules(config: UpstashConfig): QuotaRule[] {
+function limiterFactory(config: UpstashConfig, keyPrefix: string) {
   const redis = new Redis({
     url: config.url,
     token: config.token,
     retry: { retries: 1 },
     signal: () => AbortSignal.timeout(REDIS_TIMEOUT_MS),
   });
-  const limiter = (name: string, window: RatelimitConfig["limiter"], ephemeralCache?: false) =>
+  return (name: string, window: RatelimitConfig["limiter"], ephemeralCache?: false) =>
     new Ratelimit({
       redis,
       limiter: window,
-      prefix: `${KEY_PREFIX}:${name}`,
+      prefix: `${keyPrefix}:${name}`,
       timeout: 0,
       analytics: false,
       ...(ephemeralCache === false ? { ephemeralCache } : {}),
     });
+}
+
+export function createQuotaRules(config: UpstashConfig): QuotaRule[] {
+  const limiter = limiterFactory(config, "taishoku:consult");
   return [
     // The local deny cache holds a denial until the fixed window ends, which outlasts a sliding window's real reopening.
     { limiter: limiter("ip-minute", Ratelimit.slidingWindow(8, "60 s"), false), scope: "ip", denial: "busy" },
     { limiter: limiter("ip-day", Ratelimit.fixedWindow(30, "1 d")), scope: "ip", denial: "daily" },
     { limiter: limiter("app-day", Ratelimit.fixedWindow(300, "1 d")), scope: "app", denial: "daily" },
+  ];
+}
+
+export function createSaveQuotaRules(config: UpstashConfig): QuotaRule[] {
+  const limiter = limiterFactory(config, "taishoku:save");
+  return [
+    { limiter: limiter("ip-minute", Ratelimit.slidingWindow(10, "60 s"), false), scope: "ip", denial: "busy" },
+    { limiter: limiter("ip-day", Ratelimit.fixedWindow(100, "1 d")), scope: "ip", denial: "daily" },
   ];
 }
 

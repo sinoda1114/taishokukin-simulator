@@ -6,7 +6,8 @@ import {
   CONSULT_UNAVAILABLE,
   CONSULT_VERIFY_FAILED,
 } from "@/lib/consult-copy";
-import { consultClientIp, guardConsult, type ConsultGuardDeps } from "@/lib/consult-guard";
+import { clientIp } from "@/lib/client-ip";
+import { guardConsult, type ConsultGuardDeps } from "@/lib/consult-guard";
 import type { QuotaRule, UpstashConfig } from "@/lib/consult-quota";
 import { passPayload, signPassCookie } from "@/test/consult-pass";
 import { TURNSTILE_FAIL_SECRET, TURNSTILE_PASS_SECRET, stubSiteverify } from "@/test/turnstile";
@@ -288,12 +289,12 @@ describe("guardConsult pass cookie", () => {
   });
 });
 
-describe("consultClientIp", () => {
+describe("clientIp", () => {
   it("prefers x-real-ip, then the first x-forwarded-for value, then one shared key", () => {
     expect(
-      consultClientIp(new Headers({ "x-real-ip": " 203.0.113.5 ", "x-forwarded-for": "198.51.100.9" })),
+      clientIp(new Headers({ "x-real-ip": " 203.0.113.5 ", "x-forwarded-for": "198.51.100.9" })),
     ).toBe("203.0.113.5");
-    expect(consultClientIp(new Headers({ "x-forwarded-for": " 198.51.100.9 , 10.0.0.1" }))).toBe("198.51.100.9");
-    expect(consultClientIp(new Headers())).toBe("unknown");
+    expect(clientIp(new Headers({ "x-forwarded-for": " 198.51.100.9 , 10.0.0.1" }))).toBe("198.51.100.9");
+    expect(clientIp(new Headers())).toBe("unknown");
   });
 });

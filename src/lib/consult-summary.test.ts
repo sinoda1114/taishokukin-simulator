@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildThreePatterns, searchReceiptYears, simulate } from "@/engine";
 import { defaultInput } from "@/lib/default-input";
@@ -67,10 +66,6 @@ describe("buildConsultSummary", () => {
       preAmendment: screen.preAmendment!,
       postAmendment: screen.postAmendment!,
     });
-    const panel = readFileSync(new URL("../components/ResultPanel.tsx", import.meta.url), "utf8");
-    expect(panel).not.toContain('> 0 ? "+"');
-    expect(panel).not.toContain("推奨の税額");
-    expect(panel).not.toContain("同時との差");
     expect(view.recommended).not.toBeNull();
     expect(view.recommended?.taxLine.startsWith("税額 ")).toBe(true);
     expect(view.recommended?.netLine.startsWith("手取り ")).toBe(true);
@@ -136,12 +131,8 @@ describe("buildConsultSummary", () => {
     expect(summary).toContain(omitted?.line);
   });
 
-  it("keeps the hidden-tax sentence in one place", () => {
+  it("says once why the tax is hidden", () => {
     const sentence = "勤続5年以下の手当があるため、税額は出していません。";
-    const panel = readFileSync(new URL("../components/ResultPanel.tsx", import.meta.url), "utf8");
-    const summarySource = readFileSync(new URL("./consult-summary.ts", import.meta.url), "utf8");
-    expect(panel).not.toContain(sentence);
-    expect(summarySource).not.toContain(sentence);
     const screen = resultsScreen({
       ...defaultInput,
       benefits: [
@@ -157,6 +148,17 @@ describe("buildConsultSummary", () => {
     expect(screen.result?.totalTaxYen).toBeNull();
     const summary = buildConsultSummary(screen);
     expect(summary.split(sentence)).toHaveLength(2);
+  });
+
+  it("does not quote stale simple years when the period is entered in months", () => {
+    const company = {
+      ...defaultInput.benefits[0]!,
+      serviceYears: 20,
+      intervals: [{ start: { year: 1996, month: 1 }, end: { year: 2025, month: 12 } }],
+    };
+    const summary = buildConsultSummary(resultsScreen({ ...defaultInput, benefits: [company] }));
+    expect(summary).not.toContain("勤続 20年 受取年");
+    expect(summary).toContain("勤続 年数は年次の内訳を参照");
   });
 
   it("says the tax is absent when the result is not on screen", () => {

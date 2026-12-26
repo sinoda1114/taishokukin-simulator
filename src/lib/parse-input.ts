@@ -1,17 +1,19 @@
 import { z } from "zod";
 import type { BenefitKind, RuleMode, SimulationInput } from "@/engine";
+import { intervalOrderError } from "@/lib/field-validation";
 
 const yearMonthSchema = z.object({
   year: z.number().int().min(1900).max(2200),
   month: z.number().int().min(1).max(12),
 });
 
-const intervalSchema = z.object({
-  start: yearMonthSchema,
-  end: yearMonthSchema,
-});
+const intervalSchema = z
+  .object({ start: yearMonthSchema, end: yearMonthSchema })
+  .refine(({ start, end }) => intervalOrderError(start, end) === null, {
+    message: "終了が開始より前です",
+  });
 
-export const kindSchema = z.enum(["company", "dc", "mutual_aid", "other"]);
+const kindSchema = z.enum(["company", "dc", "mutual_aid", "other"]);
 const ruleModeSchema = z.enum(["auto", "pre_2026", "post_2026"]);
 
 const benefitSchema = z
