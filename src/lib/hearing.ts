@@ -238,7 +238,8 @@ function isReceived(dc: BenefitInput, currentYear: number, birth: SimulationInpu
 
 /**
  * 受取済みの DC は、受取年を過ぎた年のままにする限り探索しない。
- * 同時受取から先後の比較へ切り替えたときは、利用者が比較を求めているので探索する。
+ * 同時受取で結果まで進んだ後に先後の比較を選んだときは、探索する。
+ * 同じ質問の中で同時受取を押して戻しただけなら、取り消しとみなして受取済みを保つ。
  */
 export function inputFromAnswers(
   answers: HearingAnswers,
