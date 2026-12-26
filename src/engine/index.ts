@@ -8,7 +8,6 @@ export {
   membershipMonthsAtReceipt,
   dcReceiptAgeAllowed,
   categoryOf,
-  lookbackYears,
   yearOfAge,
   ageInCalendarYear,
 } from "./simulate";

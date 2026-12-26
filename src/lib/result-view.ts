@@ -107,7 +107,7 @@ const YEAR_HEADERS = [
   "控除（調整後）",
   "課税所得",
   "所得税",
-  "復興税",
+  "復興・防衛税",
   "住民税",
   "税額",
   "手取り",
@@ -158,7 +158,7 @@ function buildYearRows(years: SimulationResult["years"]): YearRowView[] {
     return {
       year: year.year,
       cells,
-      line: `- ${year.year}年 収入 ${cells[1]} 勤続 ${cells[2]} 控除（調整前） ${cells[3]} 控除（調整後） ${cells[4]} 課税所得 ${cells[5]} 所得税 ${cells[6]} 復興税 ${cells[7]} 住民税 ${cells[8]} 税額 ${cells[9]} 手取り ${cells[10]}`,
+      line: `- ${year.year}年 収入 ${cells[1]} 勤続 ${cells[2]} 控除（調整前） ${cells[3]} 控除（調整後） ${cells[4]} 課税所得 ${cells[5]} 所得税 ${cells[6]} 復興・防衛税 ${cells[7]} 住民税 ${cells[8]} 税額 ${cells[9]} 手取り ${cells[10]}`,
     };
   });
 }

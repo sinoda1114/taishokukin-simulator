@@ -1,12 +1,15 @@
 import type { TaxRuleset } from "./types";
 
-export const DEFAULT_RULESET_VERSION = "2026.1";
+export const DEFAULT_RULESET_VERSION = "2026.2";
+
+/** 防衛特別所得税1%。reconstructionSurtaxRateBp は2027年以後、復興1.1%とこの1%の合計。 */
+export const DEFENSE_SURTAX_RATE_BP = 10;
 
 export const defaultRuleset: TaxRuleset = {
   schemaVersion: 1,
   version: DEFAULT_RULESET_VERSION,
   amendmentEffectiveYear: 2026,
-  reconstructionSurtaxUntilYear: 2037,
+  reconstructionSurtaxUntilYear: 2047,
   reconstructionSurtaxRateBp: 21,
   incomeTaxBrackets: [
     { upToInclusive: 1_949_000, rateBp: 50, deductionYen: 0 },

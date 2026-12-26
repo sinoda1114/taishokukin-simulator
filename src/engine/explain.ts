@@ -1,4 +1,4 @@
-import type { CalculationStep, MonthInterval, TaxRuleset } from "./types";
+import type { AdjustmentCategory, CalculationStep, MonthInterval, TaxRuleset } from "./types";
 
 function yen(n: number): string {
   return `${n.toLocaleString("ja-JP")}円`;
@@ -16,12 +16,16 @@ export function formatMonthIntervals(intervals: MonthInterval[]): string {
 
 export type QualifyingPrior = {
   year: number;
-  category: "dc" | "general";
+  categories: AdjustmentCategory[];
   n: number;
   deemed: boolean;
   deemedYears: number | null;
   intervals: MonthInterval[];
 };
+
+function categoryLabel(categories: AdjustmentCategory[]): string {
+  return categories.map((category) => (category === "dc" ? "DC" : "一般")).join("・");
+}
 
 export type ExplainedBenefit = {
   name: string;
@@ -96,7 +100,7 @@ export function explainYear(args: {
           : `${args.overlapMonths}か月。${args.qualifying
               .map(
                 (prior) =>
-                  `${prior.year}年の${prior.category === "dc" ? "DC" : "一般"} ${formatMonthIntervals(prior.intervals)}`,
+                  `${prior.year}年の${categoryLabel(prior.categories)} ${formatMonthIntervals(prior.intervals)}`,
               )
               .join("、")}`,
       resultMonths: args.overlapMonths,
@@ -133,8 +137,8 @@ export function explainYear(args: {
       },
       {
         code: "national",
-        label: "所得税および復興特別所得税",
-        formula: "floor((A×税率 − 速算控除) × 102.1%)。途中切捨てなし。2038年以後は復興税0",
+        label: "所得税・復興特別所得税・防衛特別所得税",
+        formula: "floor((A×税率 − 速算控除) × 102.1%)。途中切捨てなし。2048年以後の受取は101%",
         substituted:
           rate !== null && quick !== null
             ? `課税所得 ${yen(args.taxableYen)} × 税率 ${rate} − 速算控除 ${quick}`
@@ -152,11 +156,10 @@ export function explainYear(args: {
   }
 
   const notes = args.qualifying.map((prior) => {
-    const category = prior.category === "dc" ? "DC" : "一般";
     const deemed = prior.deemed ? `（みなし勤続${prior.deemedYears}年）` : "";
     const period =
       prior.intervals.length > 0 ? `。対象期間 ${formatMonthIntervals(prior.intervals)}` : "";
-    return `${prior.year}年の${category}を前年以前${prior.n}年内として算入${deemed}${period}`;
+    return `${prior.year}年の${categoryLabel(prior.categories)}を前年以前${prior.n}年内として算入${deemed}${period}`;
   });
   if (args.shortTenure) {
     notes.push("勤続5年以下のため税額は出しません（特定役員・短期退職手当等は未対応）");
