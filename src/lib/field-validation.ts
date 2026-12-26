@@ -82,12 +82,12 @@ export function intervalOrderError(start: YearMonth, end: YearMonth): string | n
 
 export function serviceConflictsWithReceipt(
   serviceYears: number,
-  receiptYear: number,
+  endYear: number,
   birth?: YearMonth,
 ): string | null {
   let interval;
   try {
-    interval = reconstructSimpleInterval(serviceYears, receiptYear);
+    interval = reconstructSimpleInterval(serviceYears, endYear);
   } catch {
     return "勤続年数と受取年齢が合いません";
   }

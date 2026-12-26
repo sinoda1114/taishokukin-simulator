@@ -74,7 +74,10 @@ function extendForContributionEnd(
 }
 
 /** 簡易入力の期間の終わり。拠出が受取より前に終わるなら、その年まで。 */
-function simpleEndYear(benefit: BenefitInput, birth?: YearMonth): number {
+export function simpleEndYear(
+  benefit: Pick<BenefitInput, "kind" | "receiptYear" | "contributionEndAge">,
+  birth?: YearMonth,
+): number {
   if (benefit.kind !== "dc" || benefit.contributionEndAge === undefined || !birth) {
     return benefit.receiptYear;
   }
@@ -112,6 +115,8 @@ export function resolveBenefitIntervals(
     intervals = mergeIntervals(benefit.intervals);
   } else if (benefit.serviceYears !== undefined) {
     intervals = [reconstructSimpleInterval(benefit.serviceYears, simpleEndYear(benefit, birth))];
+  } else if (benefit.intervals) {
+    return [];
   } else {
     throw new Error(`手当 ${benefit.id} に勤続期間がありません`);
   }
@@ -173,11 +178,8 @@ export function dcReceiptAgeAllowed(
   if (benefit.kind !== "dc" || !birth) return true;
   const age = ageInCalendarYear(birth, receiptYear);
   if (age < EARLIEST_RETIREMENT_AGE || age > ruleset.dcReceiptAgeMax) return false;
-  const minAge = dcMinimumReceiptAgeFromMonths(
-    membershipMonthsAtReceipt(benefit, birth, receiptYear),
-    ruleset,
-  );
-  return age >= minAge;
+  const months = membershipMonthsAtReceipt(benefit, birth, receiptYear);
+  return months > 0 && age >= dcMinimumReceiptAgeFromMonths(months, ruleset);
 }
 
 type PriorLump = {

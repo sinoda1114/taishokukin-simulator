@@ -2,17 +2,17 @@ import { clientIp } from "@/lib/client-ip";
 import {
   createSaveQuotaRules,
   readUpstashConfig,
-  takeConsultQuota,
-  type ConsultEnv,
+  takeQuota,
+  type QuotaEnv,
   type QuotaRule,
   type UpstashConfig,
-} from "@/lib/consult-quota";
+} from "@/lib/quota";
 
 export const SAVE_BUSY = "保存の回数が多すぎます。しばらくしてからもう一度お試しください";
 export const SAVE_DAILY_LIMIT = "今日の保存の上限に達しました。明日もう一度お試しください";
 
 export type SaveGuardDeps = {
-  env: ConsultEnv;
+  env: QuotaEnv;
   quotaRules: (config: UpstashConfig) => QuotaRule[];
 };
 
@@ -36,7 +36,7 @@ export async function saveDenial(
   const config = readUpstashConfig(deps.env);
   if (!config) return null;
   try {
-    const verdict = await takeConsultQuota(deps.quotaRules(config), clientIp(headers));
+    const verdict = await takeQuota(deps.quotaRules(config), clientIp(headers));
     if (verdict === "ok") return null;
     return verdict === "busy" ? SAVE_BUSY : SAVE_DAILY_LIMIT;
   } catch {

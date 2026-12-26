@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Group, Paper, Select, Stack, Text } from "@mantine/core";
-import { ageInCalendarYear, totalMonths, yearOfAge, type BenefitInput, type YearMonth } from "@/engine";
+import { ageInCalendarYear, resolveBenefitIntervals, simpleEndYear, totalMonths, yearOfAge, type BenefitInput, type YearMonth } from "@/engine";
 import { IntInput } from "./IntInput";
 import { IntPickerField } from "./IntPickerField";
 import { ReceiptAgeField } from "./ReceiptAgeField";
@@ -118,7 +118,7 @@ export function BenefitEditor({
       if (service.ok && parsedAge.ok && birth) {
         const conflict = serviceConflictsWithReceipt(
           service.value,
-          receiptYearFromAge(birth.year, parsedAge.value),
+          simpleEndYear({ ...benefit, receiptYear: receiptYearFromAge(birth.year, parsedAge.value) }, birth),
           birth,
         );
         if (conflict) next.age = conflict;
@@ -389,15 +389,10 @@ export function BenefitEditor({
           onChange={(e) => {
             if (e.currentTarget.checked) {
               onChange({
-                intervals: [
-                  {
-                    start: {
-                      year: benefit.receiptYear - (benefit.serviceYears ?? 20) + 1,
-                      month: 1,
-                    },
-                    end: { year: benefit.receiptYear, month: 12 },
-                  },
-                ],
+                intervals: resolveBenefitIntervals(
+                  { ...benefit, intervals: undefined, serviceYears: benefit.serviceYears ?? 20 },
+                  birth,
+                ),
               });
             } else {
               onChange({ intervals: undefined, serviceYears: benefit.serviceYears ?? 20 });

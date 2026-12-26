@@ -571,3 +571,20 @@ test("adding an empty allowance or months after the receipt year does not lower 
   await expect(page.getByText("受取年（2025年）より後は控除に入れていません")).toBeVisible();
   await expect(total).toHaveText("2,029,284円");
 });
+
+test("switching to months keeps the tax when contributions end before the receipt", async ({ page }) => {
+  await startFromInputs(page);
+  const age = page.getByRole("textbox", { name: "受取年齢" }).nth(1);
+  await age.click();
+  await age.fill("65");
+  await page.getByRole("option", { name: "65歳" }).click();
+  const end = page.getByRole("textbox", { name: "拠出終了年齢（任意）" });
+  await end.click();
+  await end.fill("60");
+  await page.getByRole("option", { name: "60歳" }).click();
+  const total = page.locator(".ledger-cell", { hasText: "現在の入力" }).locator(".figure");
+  await expect(total).toHaveText("1,368,544円");
+  await page.getByRole("checkbox", { name: "勤続期間を年月で入れる" }).nth(1).check();
+  await expect(page.getByRole("textbox", { name: "終了年", exact: true })).toHaveValue("2025年");
+  await expect(total).toHaveText("1,368,544円");
+});

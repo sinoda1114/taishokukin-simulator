@@ -8,14 +8,14 @@ import {
 import { isValidConsultPass, issueConsultPass, readConsultPassCookie } from "@/lib/consult-pass";
 import { clientIp, SHARED_IP } from "@/lib/client-ip";
 import {
-  createQuotaRules,
+  createConsultQuotaRules,
   quotaIpKey,
   readUpstashConfig,
-  takeConsultQuota,
-  type ConsultEnv,
+  takeQuota,
+  type QuotaEnv,
   type QuotaRule,
   type UpstashConfig,
-} from "@/lib/consult-quota";
+} from "@/lib/quota";
 
 export type ConsultDenial = { status: 403 | 429 | 503; error: string; code?: "turnstile_required" };
 
@@ -23,7 +23,7 @@ export type ConsultDenial = { status: 403 | 429 | 503; error: string; code?: "tu
 export type ConsultGuardResult = { denial: ConsultDenial | null; issuedPass: string | null };
 
 export type ConsultGuardDeps = {
-  env: ConsultEnv;
+  env: QuotaEnv;
   quotaRules: (config: UpstashConfig) => QuotaRule[];
 };
 
@@ -36,7 +36,7 @@ let cachedRules: { config: UpstashConfig; rules: QuotaRule[] } | null = null;
 
 function cachedQuotaRules(config: UpstashConfig): QuotaRule[] {
   const same = cachedRules?.config.url === config.url && cachedRules.config.token === config.token;
-  if (!same || !cachedRules) cachedRules = { config, rules: createQuotaRules(config) };
+  if (!same || !cachedRules) cachedRules = { config, rules: createConsultQuotaRules(config) };
   return cachedRules.rules;
 }
 
@@ -78,7 +78,7 @@ async function checkQuota(deps: ConsultGuardDeps, ip: string): Promise<ConsultDe
   const config = readUpstashConfig(deps.env);
   if (!config) return UNAVAILABLE;
   try {
-    const verdict = await takeConsultQuota(deps.quotaRules(config), ip);
+    const verdict = await takeQuota(deps.quotaRules(config), ip);
     if (verdict === "busy") return { status: 429, error: CONSULT_BUSY };
     if (verdict === "daily") return { status: 429, error: CONSULT_DAILY_LIMIT };
     return null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { QuotaRule } from "./consult-quota";
+import type { QuotaRule } from "./quota";
 import { SAVE_BUSY, SAVE_DAILY_LIMIT, saveDenial } from "./save-guard";
 
 const env = { VERCEL_ENV: "production", KV_REST_API_URL: "https://redis.test", KV_REST_API_TOKEN: "t" };

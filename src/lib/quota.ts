@@ -15,14 +15,14 @@ export type QuotaRule = {
 };
 
 export type UpstashConfig = { url: string; token: string };
-export type ConsultEnv = Readonly<Record<string, string | undefined>>;
+export type QuotaEnv = Readonly<Record<string, string | undefined>>;
 
 type RatelimitConfig = ConstructorParameters<typeof Ratelimit>[0];
 
 const APP_IDENTIFIER = "all";
 const REDIS_TIMEOUT_MS = 3000;
 
-export function readUpstashConfig(env: ConsultEnv): UpstashConfig | null {
+export function readUpstashConfig(env: QuotaEnv): UpstashConfig | null {
   const url = (env.UPSTASH_REDIS_REST_URL ?? env.KV_REST_API_URL)?.trim();
   const token = (env.UPSTASH_REDIS_REST_TOKEN ?? env.KV_REST_API_TOKEN)?.trim();
   return url && token ? { url, token } : null;
@@ -46,7 +46,7 @@ function limiterFactory(config: UpstashConfig, keyPrefix: string) {
     });
 }
 
-export function createQuotaRules(config: UpstashConfig): QuotaRule[] {
+export function createConsultQuotaRules(config: UpstashConfig): QuotaRule[] {
   const limiter = limiterFactory(config, "taishoku:consult");
   return [
     // The local deny cache holds a denial until the fixed window ends, which outlasts a sliding window's real reopening.
@@ -99,7 +99,7 @@ export function quotaIpKey(ip: string): string {
  * Rules run in order and stop at the first denial, so a client already over its own
  * limit never spends the app-wide budget. Throws when Redis cannot answer.
  */
-export async function takeConsultQuota(rules: readonly QuotaRule[], ip: string): Promise<QuotaVerdict> {
+export async function takeQuota(rules: readonly QuotaRule[], ip: string): Promise<QuotaVerdict> {
   const ipKey = quotaIpKey(ip);
   for (const rule of rules) {
     const result = await rule.limiter.limit(rule.scope === "ip" ? ipKey : APP_IDENTIFIER);

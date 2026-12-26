@@ -139,18 +139,18 @@ export function clipAfterYear(intervals: MonthInterval[], year: number): MonthIn
 }
 
 /**
- * 簡易入力の仮置き。終了は受取年の12月、開始は (受取年 − 年数 + 1) 年1月。
+ * 簡易入力の仮置き。終了は endYear の12月、開始は (endYear − 年数 + 1) 年1月。
  * 法令の復元規則ではない（docs/tax-source-notes.md 3.4）。
  */
 export function reconstructSimpleInterval(
   serviceYears: number,
-  receiptYear: number,
+  endYear: number,
 ): MonthInterval {
   if (serviceYears <= 0) {
     throw new Error("勤続年数は1年以上にしてください");
   }
   return {
-    start: { year: receiptYear - serviceYears + 1, month: 1 },
-    end: { year: receiptYear, month: 12 },
+    start: { year: endYear - serviceYears + 1, month: 1 },
+    end: { year: endYear, month: 12 },
   };
 }

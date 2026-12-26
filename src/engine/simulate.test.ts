@@ -622,6 +622,29 @@ describe("service months that cannot count", () => {
     expect(result.totalTaxYen).toBeNull();
   });
 
+  it.each([
+    { serviceYears: 10, receiptYear: 2040 },
+    { serviceYears: 6, receiptYear: 2036 },
+  ])("skips DC years before contributions start ($serviceYears years to $receiptYear)", (dcYears) => {
+    const start = dcYears.receiptYear - dcYears.serviceYears + 1;
+    const base = input([
+      { ...company30, receiptYear: 2026 },
+      { id: "dc", kind: "dc", incomeYen: 10_000_000, optimizeReceiptYear: true, ...dcYears },
+    ]);
+    const searched = searchReceiptYears(base, 2026);
+    expect(searched.best).not.toBeNull();
+    expect(searched.hits.every((hit) => hit.receiptYears.dc >= start)).toBe(true);
+    const patterns = buildThreePatterns(base, 2026);
+    expect(patterns?.find((pattern) => pattern.kind === "simultaneous")?.omittedReason).toContain("拠出期間がありません");
+  });
+
+  it("still searches when another benefit's period is entirely after its receipt year", () => {
+    const later = { ...company30, receiptYear: 2026, intervals: [{ start: { year: 2027, month: 1 }, end: { year: 2040, month: 12 } }] };
+    const base = input([later, { ...dc20, optimizeReceiptYear: true }]);
+    expect(searchReceiptYears(base, 2026).best).toBeNull();
+    expect(() => buildThreePatterns(base, 2026)).not.toThrow();
+  });
+
   it("places a simple-input DC before the contribution end, not before the receipt", () => {
     const dc: BenefitInput = {
       id: "dc",

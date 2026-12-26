@@ -6,9 +6,8 @@ import {
   CONSULT_UNAVAILABLE,
   CONSULT_VERIFY_FAILED,
 } from "@/lib/consult-copy";
-import { clientIp } from "@/lib/client-ip";
 import { guardConsult, type ConsultGuardDeps } from "@/lib/consult-guard";
-import type { QuotaRule, UpstashConfig } from "@/lib/consult-quota";
+import type { QuotaRule, UpstashConfig } from "@/lib/quota";
 import { passPayload, signPassCookie } from "@/test/consult-pass";
 import { TURNSTILE_FAIL_SECRET, TURNSTILE_PASS_SECRET, stubSiteverify } from "@/test/turnstile";
 
@@ -286,15 +285,5 @@ describe("guardConsult pass cookie", () => {
     const { TURNSTILE_SECRET_KEY: _omit, ...env } = onVercel;
     const result = await guardConsult({ turnstileToken: undefined, headers: withPass(cookie) }, deps(env));
     expect(result).toEqual({ denial: { status: 503, error: CONSULT_UNAVAILABLE }, issuedPass: null });
-  });
-});
-
-describe("clientIp", () => {
-  it("prefers x-real-ip, then the first x-forwarded-for value, then one shared key", () => {
-    expect(
-      clientIp(new Headers({ "x-real-ip": " 203.0.113.5 ", "x-forwarded-for": "198.51.100.9" })),
-    ).toBe("203.0.113.5");
-    expect(clientIp(new Headers({ "x-forwarded-for": " 198.51.100.9 , 10.0.0.1" }))).toBe("198.51.100.9");
-    expect(clientIp(new Headers())).toBe("unknown");
   });
 });

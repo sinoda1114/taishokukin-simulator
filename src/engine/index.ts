@@ -3,6 +3,7 @@ export {
   simulate,
   resolveBenefits,
   resolveBenefitIntervals,
+  simpleEndYear,
   benefitAtReceiptYear,
   membershipMonthsAtReceipt,
   dcReceiptAgeAllowed,
