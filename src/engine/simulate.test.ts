@@ -79,43 +79,46 @@ describe("T1-T4 video restatement", () => {
     expect(result.totalTaxYen).toBe(556_752);
   });
 
-  it("T4 DC 2025 then company 2030 under 2026+ 9-year window is 1,691,872 yen", () => {
-    const result = simulate(
-      input(
-        [
-          { ...dc20, intervals: [{ start: { year: 2006, month: 1 }, end: { year: 2025, month: 12 } }], receiptYear: 2025 },
-          company30,
-        ],
-        "post_2026",
-      ),
-    );
-    expect(result.years[1].overlapYears).toBe(20);
-    expect(result.years[1].deductionAfterAdjustmentYen).toBe(7_000_000);
-    expect(result.years[1].taxableYen).toBe(6_500_000);
-    expect(result.years[1].totalTaxYen).toBe(1_540_822);
-    expect(result.totalTaxYen).toBe(1_691_872);
-  });
+  it.each(["auto", "post_2026"] as const)(
+    "T4 DC 2025 then company 2030 keeps the 4-year window under %s and is 556,752 yen",
+    (ruleMode) => {
+      const result = simulate(
+        input(
+          [
+            { ...dc20, intervals: [{ start: { year: 2006, month: 1 }, end: { year: 2025, month: 12 } }], receiptYear: 2025 },
+            company30,
+          ],
+          ruleMode,
+        ),
+      );
+      expect(result.years[1].overlapYears).toBe(0);
+      expect(result.years[1].totalTaxYen).toBe(405_702);
+      expect(result.totalTaxYen).toBe(556_752);
+    },
+  );
 });
 
 describe("deemed service and N-benefit cases", () => {
   it("T5: DC 5M / 20 years is deemed 12 years before overlapping the company lump", () => {
     const result = simulate(
-      input(
-        [
-          {
-            ...dc20,
-            incomeYen: 5_000_000,
-            intervals: [{ start: { year: 2006, month: 1 }, end: { year: 2025, month: 12 } }],
-            receiptYear: 2025,
-          },
-          company30,
-        ],
-        "post_2026",
-      ),
+      input([
+        {
+          ...dc20,
+          incomeYen: 5_000_000,
+          intervals: [{ start: { year: 2007, month: 1 }, end: { year: 2026, month: 12 } }],
+          receiptYear: 2026,
+        },
+        {
+          ...company30,
+          intervals: [{ start: { year: 2002, month: 1 }, end: { year: 2031, month: 12 } }],
+          receiptYear: 2031,
+        },
+      ]),
     );
     expect(result.years[1].overlapYears).toBe(12);
     expect(result.years[1].notes.some((n) => n.includes("みなし勤続12年"))).toBe(true);
     expect(result.years[1].deductionAfterAdjustmentYen).toBe(10_200_000);
+    expect(result.years[1].totalTaxYen).toBe(1_054_102);
   });
 
   it("T9: later company has 0 overlap after pre-adjustment deemed service on DC", () => {
@@ -184,26 +187,131 @@ describe("deemed service and N-benefit cases", () => {
     expect(result.years[1].totalTaxYen).toBe(0);
   });
 
-  it("keeps DC and general windows separate even when they share a year", () => {
+  it("judges a same-year company + DC pair as one prior lump from the earliest start", () => {
     const result = simulate(
-      input(
-        [
-          { ...company30, receiptYear: 2028 },
-          { ...dc20, receiptYear: 2028 },
-          {
-            id: "later",
-            kind: "company",
-            incomeYen: 8_000_000,
-            intervals: [{ start: { year: 2029, month: 1 }, end: { year: 2048, month: 12 } }],
-            receiptYear: 2032,
-          },
-        ],
-        "post_2026",
-      ),
+      input([
+        {
+          id: "company1",
+          kind: "company",
+          incomeYen: 15_000_000,
+          intervals: [{ start: { year: 2009, month: 1 }, end: { year: 2028, month: 12 } }],
+          receiptYear: 2028,
+        },
+        {
+          id: "dc",
+          kind: "dc",
+          incomeYen: 1_000_000,
+          intervals: [{ start: { year: 1999, month: 1 }, end: { year: 2018, month: 12 } }],
+          receiptYear: 2028,
+        },
+        {
+          id: "company2",
+          kind: "company",
+          incomeYen: 20_000_000,
+          intervals: [{ start: { year: 1999, month: 1 }, end: { year: 2031, month: 12 } }],
+          receiptYear: 2031,
+        },
+      ]),
     );
     const later = result.years[1];
-    expect(later.notes.some((n) => n.includes("DC") && n.includes("9年内"))).toBe(true);
-    expect(later.notes.some((n) => n.includes("一般") && n.includes("4年内"))).toBe(true);
+    expect(later.overlapYears).toBe(30);
+    expect(later.totalTaxYen).toBe(2_347_372);
+    expect(later.notes).toHaveLength(1);
+    expect(later.notes[0]).toContain("一般・DC");
+  });
+});
+
+describe("lookback windows (Enforcement Order art. 70(1)(ii))", () => {
+  const dcAt = (receiptYear: number): BenefitInput => ({
+    id: "dc",
+    kind: "dc",
+    incomeYen: 10_000_000,
+    intervals: [{ start: { year: 2001, month: 1 }, end: { year: 2020, month: 12 } }],
+    receiptYear,
+  });
+  const companyAt = (receiptYear: number): BenefitInput => ({ ...company30, receiptYear });
+
+  it.each([
+    { dcYear: 2022, companyYear: 2026, overlapYears: 20 },
+    { dcYear: 2021, companyYear: 2026, overlapYears: 0 },
+    { dcYear: 2025, companyYear: 2029, overlapYears: 20 },
+    { dcYear: 2025, companyYear: 2030, overlapYears: 0 },
+    { dcYear: 2025, companyYear: 2034, overlapYears: 0 },
+    { dcYear: 2026, companyYear: 2031, overlapYears: 20 },
+    { dcYear: 2026, companyYear: 2035, overlapYears: 20 },
+    { dcYear: 2026, companyYear: 2036, overlapYears: 0 },
+  ])("DC $dcYear then company $companyYear overlaps $overlapYears years", (c) => {
+    const result = simulate({
+      schemaVersion: 1,
+      ruleMode: "auto",
+      benefits: [dcAt(c.dcYear), companyAt(c.companyYear)],
+    });
+    expect(result.years[1].overlapYears).toBe(c.overlapYears);
+  });
+
+  it("uses 4 years for every prior when the pre-2026 rule is fixed", () => {
+    const result = simulate(input([dcAt(2026), companyAt(2031)], "pre_2026"));
+    expect(result.years[1].overlapYears).toBe(0);
+  });
+
+  const company = (id: string, start: number, receiptYear: number, incomeYen: number): BenefitInput => ({
+    id,
+    kind: "company",
+    incomeYen,
+    intervals: [{ start: { year: start, month: 1 }, end: { year: receiptYear, month: 12 } }],
+    receiptYear,
+  });
+  const smallDc = (receiptYear: number): BenefitInput => ({
+    id: "dc",
+    kind: "dc",
+    incomeYen: 3_000_000,
+    intervals: [{ start: { year: 2018, month: 1 }, end: { year: receiptYear, month: 12 } }],
+    receiptYear,
+  });
+
+  it("extends the 9-year window to a company lump when a DC lump triggers it", () => {
+    const withDc = simulate({
+      schemaVersion: 1,
+      ruleMode: "auto",
+      benefits: [
+        company("first", 2000, 2027, 15_000_000),
+        smallDc(2028),
+        company("last", 2005, 2034, 20_000_000),
+      ],
+    });
+    expect(withDc.years[2].overlapYears).toBe(23);
+    expect(withDc.years[2].totalTaxYen).toBe(1_878_610);
+
+    const withoutDc = simulate({
+      schemaVersion: 1,
+      ruleMode: "auto",
+      benefits: [company("first", 2000, 2027, 15_000_000), company("last", 2005, 2034, 20_000_000)],
+    });
+    expect(withoutDc.years[1].overlapYears).toBe(0);
+  });
+
+  it("keeps a pre-2026 company lump at 4 years even when a DC lump triggers 9 years", () => {
+    const result = simulate({
+      schemaVersion: 1,
+      ruleMode: "auto",
+      benefits: [
+        company("first", 1998, 2025, 15_000_000),
+        smallDc(2028),
+        company("last", 2003, 2032, 20_000_000),
+      ],
+    });
+    expect(result.years[2].overlapYears).toBe(7);
+  });
+
+  it("looks back 19 years for every prior when the current year includes a DC lump", () => {
+    const at = (receiptYear: number) =>
+      simulate({
+        schemaVersion: 1,
+        ruleMode: "auto",
+        benefits: [company30, { ...dc20, receiptYear }],
+      }).years[1].overlapYears;
+    expect(at(2049)).toBe(20);
+    expect(at(2050)).toBe(0);
   });
 });
 
@@ -286,8 +394,9 @@ describe("short tenure and F2 / search", () => {
     const at2035 = result.hits.find((h) => h.receiptYears.dc === 2035);
     const at2040 = result.hits.find((h) => h.receiptYears.dc === 2040);
     expect(at2035?.result.totalTaxYen).toBe(1_368_544);
-    expect(at2040?.result.totalTaxYen).toBe(1_358_202);
-    expect(result.best?.receiptYears.dc).toBe(2038);
+    expect(at2040?.result.totalTaxYen).toBe(1_368_544);
+    expect(result.best?.receiptYears.dc).toBe(2025);
+    expect(result.best?.result.totalTaxYen).toBe(556_752);
   });
 
   it("starts the DC search at the deferred age when membership is under 10 years", () => {
