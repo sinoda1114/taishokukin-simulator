@@ -22,10 +22,17 @@ describe("tax rounding", () => {
     expect(tax.residentTaxYen).toBe(190_500);
   });
 
-  it("drops reconstruction surtax after 2037", () => {
-    const tax = nationalTaxYen(2_500_000, 2038);
-    expect(tax.incomeTaxYen).toBe(152_500);
-    expect(tax.reconstructionTaxYen).toBe(0);
-    expect(tax.nationalTaxYen).toBe(152_500);
+  it.each([
+    { year: 2026, surtax: 12_022, total: 584_522 },
+    { year: 2027, surtax: 12_022, total: 584_522 },
+    { year: 2037, surtax: 12_022, total: 584_522 },
+    { year: 2038, surtax: 12_022, total: 584_522 },
+    { year: 2047, surtax: 12_022, total: 584_522 },
+    { year: 2048, surtax: 5_725, total: 578_225 },
+  ])("adds reconstruction and defense surtax of $surtax yen in $year", ({ year, surtax, total }) => {
+    const tax = nationalTaxYen(5_000_000, year);
+    expect(tax.incomeTaxYen).toBe(572_500);
+    expect(tax.reconstructionTaxYen).toBe(surtax);
+    expect(tax.nationalTaxYen).toBe(total);
   });
 });

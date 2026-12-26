@@ -107,14 +107,14 @@ const YEAR_HEADERS = [
   "控除（調整後）",
   "課税所得",
   "所得税",
-  "復興税",
+  "復興・防衛税",
   "住民税",
   "税額",
   "手取り",
 ];
 
 function amendmentLead(ruleModeLabel: string): string {
-  return `同じ入力・同じ受取年です。左は改正前に固定、右は改正後に固定した税額です。主計算は「${ruleModeLabel}」です。`;
+  return `同じ入力・同じ受取年です。左は改正前に固定、右は改正後に固定した税額です。主計算は「${ruleModeLabel}」です。改正後でも、前年以前9年内を見るのは${defaultRuleset.amendmentEffectiveYear}年以後に受け取った DC 一時金があるときだけです。`;
 }
 
 function signedYen(delta: number): string {
@@ -158,7 +158,7 @@ function buildYearRows(years: SimulationResult["years"]): YearRowView[] {
     return {
       year: year.year,
       cells,
-      line: `- ${year.year}年 収入 ${cells[1]} 勤続 ${cells[2]} 控除（調整前） ${cells[3]} 控除（調整後） ${cells[4]} 課税所得 ${cells[5]} 所得税 ${cells[6]} 復興税 ${cells[7]} 住民税 ${cells[8]} 税額 ${cells[9]} 手取り ${cells[10]}`,
+      line: `- ${year.year}年 収入 ${cells[1]} 勤続 ${cells[2]} 控除（調整前） ${cells[3]} 控除（調整後） ${cells[4]} 課税所得 ${cells[5]} 所得税 ${cells[6]} 復興・防衛税 ${cells[7]} 住民税 ${cells[8]} 税額 ${cells[9]} 手取り ${cells[10]}`,
     };
   });
 }

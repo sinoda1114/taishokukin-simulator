@@ -1,4 +1,4 @@
-import { defaultRuleset } from "./ruleset";
+import { DEFENSE_SURTAX_RATE_BP, defaultRuleset } from "./ruleset";
 import type { TaxRuleset } from "./types";
 
 const BP = 1000;
@@ -48,6 +48,7 @@ export function incomeTaxBaseYen(
 
 export type NationalTaxBreakdown = {
   incomeTaxYen: number;
+  /** 復興特別所得税と防衛特別所得税の合計。 */
   reconstructionTaxYen: number;
   nationalTaxYen: number;
 };
@@ -58,17 +59,11 @@ export function nationalTaxYen(
   ruleset: TaxRuleset = defaultRuleset,
 ): NationalTaxBreakdown {
   const incomeTaxYen = incomeTaxBaseYen(taxableYen, ruleset);
-  const applyReconstruction = paymentYear <= ruleset.reconstructionSurtaxUntilYear;
-  if (!applyReconstruction) {
-    return {
-      incomeTaxYen,
-      reconstructionTaxYen: 0,
-      nationalTaxYen: incomeTaxYen,
-    };
-  }
-  const combined = Math.floor(
-    (incomeTaxYen * (BP + ruleset.reconstructionSurtaxRateBp)) / BP,
-  );
+  const surtaxRateBp =
+    paymentYear <= ruleset.reconstructionSurtaxUntilYear
+      ? ruleset.reconstructionSurtaxRateBp
+      : DEFENSE_SURTAX_RATE_BP;
+  const combined = Math.floor((incomeTaxYen * (BP + surtaxRateBp)) / BP);
   return {
     incomeTaxYen,
     reconstructionTaxYen: combined - incomeTaxYen,

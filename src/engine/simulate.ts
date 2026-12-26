@@ -181,48 +181,50 @@ export function dcReceiptAgeAllowed(
   return age >= minAge;
 }
 
-function usesPostAmendment(
-  paymentYear: number,
-  ruleMode: RuleMode,
-  ruleset: TaxRuleset,
-): boolean {
-  if (ruleMode === "pre_2026") return false;
-  if (ruleMode === "post_2026") return true;
-  return paymentYear >= ruleset.amendmentEffectiveYear;
-}
-
-export function lookbackYears(args: {
-  currentCategory: AdjustmentCategory;
-  priorCategory: AdjustmentCategory;
-  paymentYear: number;
-  ruleMode: RuleMode;
-  ruleset: TaxRuleset;
-}): number {
-  if (args.currentCategory === "dc") return args.ruleset.windows.dcToAny;
-  if (args.priorCategory === "dc") {
-    return usesPostAmendment(args.paymentYear, args.ruleMode, args.ruleset)
-      ? args.ruleset.windows.generalToDcPostAmendment
-      : args.ruleset.windows.generalToDcPreAmendment;
-  }
-  return args.ruleset.windows.generalToGeneral;
-}
-
-function priorInWindow(
-  currentYear: number,
-  priorYear: number,
-  n: number,
-): boolean {
-  const gap = currentYear - priorYear;
-  return gap >= 1 && gap <= n;
-}
-
 type PriorLump = {
   year: number;
-  category: AdjustmentCategory;
+  categories: AdjustmentCategory[];
   incomeYen: number;
   intervals: MonthInterval[];
   serviceYears: number;
 };
+
+function withinYears(currentYear: number, priorYear: number, n: number): boolean {
+  const gap = currentYear - priorYear;
+  return gap >= 1 && gap <= n;
+}
+
+/**
+ * 所得税法施行令70条1項2号。イ: 4年内。ロ: 9年内に2026年以後のDC一時金があれば、
+ * 2026年以後に受けた手当は種類を問わず9年内。ハ: 本年分にDC一時金があれば19年内。
+ */
+function qualifyingPriors(args: {
+  year: number;
+  currentHasDc: boolean;
+  priors: PriorLump[];
+  ruleMode: RuleMode;
+  ruleset: TaxRuleset;
+}): Array<{ lump: PriorLump; n: number }> {
+  const { year, currentHasDc, priors, ruleMode, ruleset } = args;
+  const { generalToGeneral, generalToDcPreAmendment, generalToDcPostAmendment, dcToAny } =
+    ruleset.windows;
+  const isAmended = (lump: PriorLump) =>
+    ruleMode !== "pre_2026" && lump.year >= ruleset.amendmentEffectiveYear;
+  const hasAmendedDc = priors.some(
+    (lump) =>
+      lump.categories.includes("dc") &&
+      isAmended(lump) &&
+      withinYears(year, lump.year, generalToDcPostAmendment),
+  );
+  const windowFor = (lump: PriorLump) => {
+    if (currentHasDc) return dcToAny;
+    if (hasAmendedDc && isAmended(lump)) return generalToDcPostAmendment;
+    return lump.categories.includes("dc") ? generalToDcPreAmendment : generalToGeneral;
+  };
+  return priors
+    .map((lump) => ({ lump, n: windowFor(lump) }))
+    .filter(({ lump, n }) => withinYears(year, lump.year, n));
+}
 
 function deemedIntervals(
   lump: PriorLump,
@@ -316,32 +318,15 @@ function computeYear(args: {
   const serviceYears = serviceYearsFromMonths(serviceMonths);
   const incomeYen = current.reduce((sum, b) => sum + b.incomeYen, 0);
   const disability = current.some((b) => b.disability);
-  const currentCategories = [...new Set(current.map((b) => categoryOf(b.kind)))];
   const statutory = statutoryDeductionYen(serviceYears, ruleset);
 
-  const qualifying: Array<{
-    lump: PriorLump;
-    n: number;
-    deemed: boolean;
-    deemedYears: number | null;
-    intervals: MonthInterval[];
-  }> = [];
-
-  for (const lump of priors) {
-    const windows = currentCategories.map((currentCategory) =>
-      lookbackYears({
-        currentCategory,
-        priorCategory: lump.category,
-        paymentYear: year,
-        ruleMode,
-        ruleset,
-      }),
-    );
-    const n = Math.max(...windows);
-    if (!priorInWindow(year, lump.year, n)) continue;
-    const clipped = deemedIntervals(lump, ruleset);
-    qualifying.push({ lump, n, ...clipped });
-  }
+  const qualifying = qualifyingPriors({
+    year,
+    currentHasDc: current.some((b) => categoryOf(b.kind) === "dc"),
+    priors,
+    ruleMode,
+    ruleset,
+  }).map(({ lump, n }) => ({ lump, n, ...deemedIntervals(lump, ruleset) }));
 
   const priorUnion = mergeIntervals(qualifying.flatMap((q) => q.intervals));
   const overlapMonths = totalMonths(intersectIntervals(intervals, priorUnion));
@@ -382,7 +367,7 @@ function computeYear(args: {
     longServiceThresholdYears: ruleset.longServiceThresholdYears,
     qualifying: qualifying.map((q) => ({
       year: q.lump.year,
-      category: q.lump.category,
+      categories: q.lump.categories,
       n: q.n,
       deemed: q.deemed,
       deemedYears: q.deemedYears,
@@ -474,23 +459,17 @@ export function simulate(
     yearResults.push(result);
     if (eligible.length === 0) continue;
 
-    const grouped = new Map<AdjustmentCategory, ResolvedBenefit[]>();
-    for (const benefit of eligible) {
-      const cat = categoryOf(benefit.kind);
-      const list = grouped.get(cat) ?? [];
-      list.push(benefit);
-      grouped.set(cat, list);
-    }
-    for (const [category, group] of grouped) {
-      const intervals = mergeIntervals(group.flatMap((b) => b.intervals));
-      priors.push({
-        year,
-        category,
-        incomeYen: group.reduce((sum, b) => sum + b.incomeYen, 0),
-        intervals,
-        serviceYears: serviceYearsFromMonths(totalMonths(intervals)),
-      });
-    }
+    const paid = eligible.filter((b) => b.incomeYen > 0);
+    if (paid.length === 0) continue;
+    const intervals = mergeIntervals(paid.flatMap((b) => b.intervals));
+    const kinds = new Set(paid.map((b) => categoryOf(b.kind)));
+    priors.push({
+      year,
+      categories: (["general", "dc"] as const).filter((category) => kinds.has(category)),
+      incomeYen: paid.reduce((sum, b) => sum + b.incomeYen, 0),
+      intervals,
+      serviceYears: serviceYearsFromMonths(totalMonths(intervals)),
+    });
   }
 
   if (resolved.some((b) => b.kind === "mutual_aid")) {
