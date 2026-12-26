@@ -227,7 +227,19 @@ export function hearingDraft(input: SimulationInput): HearingDraft {
   };
 }
 
-/** 受取済みの DC は、受取年を過ぎた年のままにする限り、比較の選び方によらず探索しない。 */
+/** 期間の入力が不正だと判定できない。質問画面で直せるよう、例外にせず受取済みでないとみなす。 */
+function isReceived(dc: BenefitInput, currentYear: number, birth: SimulationInput["birthYearMonth"]): boolean {
+  try {
+    return dcAlreadyReceived(dc, currentYear, birth);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 受取済みの DC は、受取年を過ぎた年のままにする限り探索しない。
+ * 同時受取から先後の比較へ切り替えたときは、利用者が比較を求めているので探索する。
+ */
 export function inputFromAnswers(
   answers: HearingAnswers,
   previous: SimulationInput = defaultInput,
@@ -268,8 +280,9 @@ export function inputFromAnswers(
   const staysReceived =
     prevDc !== undefined &&
     patchedDc !== undefined &&
-    dcAlreadyReceived(prevDc, currentYear, previous.birthYearMonth) &&
-    dcAlreadyReceived(patchedDc, currentYear, birth);
+    answersFromInput(previous).goal === "sequence" &&
+    isReceived(prevDc, currentYear, previous.birthYearMonth) &&
+    isReceived(patchedDc, currentYear, birth);
   const dc = patchedDc && {
     ...patchedDc,
     optimizeReceiptYear: answers.goal === "sequence" && !staysReceived,
