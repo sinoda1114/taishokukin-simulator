@@ -838,4 +838,26 @@ describe("receipt age and contribution end", () => {
     expect(result.years[0]?.statutoryDeductionYen).toBe(8_000_000);
     expect(result.warnings.some((warning) => warning.message.includes("見込み受取額は固定"))).toBe(true);
   });
+
+  it("does not extend a DC across a gap when the search and patterns reuse resolved periods", () => {
+    const dc: BenefitInput = {
+      id: "dc",
+      kind: "dc",
+      incomeYen: 20_000_000,
+      intervals: [
+        { start: { year: 2000, month: 1 }, end: { year: 2010, month: 12 } },
+        { start: { year: 2030, month: 1 }, end: { year: 2040, month: 12 } },
+      ],
+      receiptYear: 2026,
+      contributionEndAge: 60,
+    };
+    const direct = simulate(input([dc]));
+    expect(direct.years[0]?.serviceYears).toBe(11);
+    expect(searchReceiptYears(input([dc]), 2026).best?.result.totalTaxYen).toBe(direct.totalTaxYen);
+
+    const patterns = buildThreePatterns(input([{ ...company30, receiptYear: 2026 }, dc]), 2026);
+    const same = patterns?.find((pattern) => pattern.kind === "simultaneous");
+    const both = simulate(input([{ ...company30, receiptYear: 2026 }, dc]));
+    expect(same?.result?.totalTaxYen).toBe(both.totalTaxYen);
+  });
 });

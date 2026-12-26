@@ -155,6 +155,7 @@ export function membershipMonthsAtReceipt(
   return totalMonths(intervalsAtReceipt(benefit, receiptYear, birth));
 }
 
+/** 期間は拠出終了年齢まで反映済み。残すと再計算で空白期間まで延びるので、年齢は外す。 */
 export function benefitAtReceiptYear(
   benefit: BenefitInput,
   receiptYear: number,
@@ -166,6 +167,7 @@ export function benefitAtReceiptYear(
     optimizeReceiptYear: false,
     intervals: intervalsAtReceipt(benefit, receiptYear, birth),
     serviceYears: undefined,
+    contributionEndAge: undefined,
   };
 }
 
