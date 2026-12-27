@@ -14,6 +14,7 @@ import type {
   PatternKind,
   SimulationInput,
   TaxRuleset,
+  YearMonth,
 } from "./types";
 
 function replaceBenefits(
@@ -29,9 +30,23 @@ export function isCompanyPlusDcPair(benefits: BenefitInput[]): boolean {
   return kinds[0] === "company" && kinds[1] === "dc";
 }
 
+/** 探索しない DC の受取年が過ぎていて、受け取れる年齢なら受取済み。 */
+export function dcAlreadyReceived(
+  dc: BenefitInput,
+  currentYear: number,
+  birth: YearMonth | undefined,
+  ruleset: TaxRuleset = defaultRuleset,
+): boolean {
+  return (
+    !dc.optimizeReceiptYear &&
+    dc.receiptYear < currentYear &&
+    dcReceiptAgeAllowed(dc, dc.receiptYear, birth, ruleset)
+  );
+}
+
 /**
  * DC を動かす先は currentYear 以後だけ。
- * 探索しない DC の受取年が過ぎていれば受取済みなので、比較する案は無い。
+ * 受取済みの DC には、比較する案は無い。
  */
 export function buildThreePatterns(
   input: SimulationInput,
@@ -44,11 +59,7 @@ export function buildThreePatterns(
   if (!company || !dc) return null;
 
   const birth = input.birthYearMonth;
-  const alreadyReceived =
-    !dc.optimizeReceiptYear &&
-    dc.receiptYear < currentYear &&
-    dcReceiptAgeAllowed(dc, dc.receiptYear, birth, ruleset);
-  if (alreadyReceived) return null;
+  if (dcAlreadyReceived(dc, currentYear, birth, ruleset)) return null;
 
   const earliest = birth
     ? (dcReceiptYears(birth.year, ruleset).find(

@@ -12,7 +12,7 @@ import {
   visibleHearingSteps,
 } from "./hearing";
 import { parseSimulationInput } from "./parse-input";
-import { simulate } from "@/engine";
+import { buildThreePatterns, simulate } from "@/engine";
 
 function slot(incomeYen: number, serviceYears: number, receiptAge: number) {
   return { incomeYen, serviceYears, receiptAge };
@@ -318,6 +318,69 @@ describe("hearing mapping", () => {
     expect(simulate(parseSimulationInput(next)).totalTaxYen).toBe(
       simulate(parseSimulationInput(previous)).totalTaxYen,
     );
+  });
+
+  describe("a DC already received in a past year", () => {
+    const received = {
+      ...defaultInput,
+      benefits: defaultInput.benefits.map((benefit) =>
+        benefit.kind === "dc"
+          ? { ...benefit, receiptYear: 2025, optimizeReceiptYear: false }
+          : { ...benefit, receiptYear: 2030 },
+      ),
+    };
+    const dcOf = (input: typeof defaultInput) => input.benefits.find((benefit) => benefit.kind === "dc");
+
+    it("stays received after the hearing, so no other year is offered", () => {
+      const next = inputFromAnswers(answersFromInput(received), received, 2026);
+      expect(next).toEqual(received);
+      expect(buildThreePatterns(next, 2026)).toBeNull();
+    });
+
+    it("compares other years when the user switches from simultaneous to the order comparison", () => {
+      const together = inputFromAnswers(
+        { ...answersFromInput(defaultInput), goal: "simultaneous" },
+        defaultInput,
+        2026,
+      );
+      expect(answersFromInput(together).goal).toBe("simultaneous");
+      const next = inputFromAnswers({ ...answersFromInput(together), goal: "sequence" }, together, 2026);
+      expect(dcOf(next)?.optimizeReceiptYear).toBe(true);
+    });
+
+    it("does not throw on an interval that ends before it starts", () => {
+      const broken = {
+        ...received,
+        benefits: received.benefits.map((benefit) =>
+          benefit.kind === "dc"
+            ? {
+                ...benefit,
+                intervals: [
+                  { start: { year: 2001, month: 1 }, end: { year: 2020, month: 12 } },
+                  { start: { year: 2024, month: 5 }, end: { year: 2023, month: 1 } },
+                ],
+              }
+            : benefit,
+        ),
+      };
+      expect(() => inputFromAnswers(answersFromInput(broken), broken, 2026)).not.toThrow();
+    });
+
+    it("becomes movable once the user picks a year that has not passed", () => {
+      const answers = { ...answersFromInput(received), dc: slot(10_000_000, 20, 61) };
+      expect(dcOf(inputFromAnswers(answers, received, 2026))?.optimizeReceiptYear).toBe(true);
+    });
+
+    it("does not treat a past year as received while the search is on", () => {
+      const searching = {
+        ...received,
+        benefits: received.benefits.map((benefit) =>
+          benefit.kind === "dc" ? { ...benefit, optimizeReceiptYear: true } : benefit,
+        ),
+      };
+      const next = inputFromAnswers(answersFromInput(searching), searching, 2026);
+      expect(dcOf(next)?.optimizeReceiptYear).toBe(true);
+    });
   });
 
   it("adds an extra stub that does not change tax", () => {

@@ -1,5 +1,6 @@
 import {
   ageInCalendarYear,
+  dcAlreadyReceived,
   serviceYearsFromMonths,
   totalMonths,
   yearOfAge,
@@ -22,6 +23,7 @@ import {
   receiptYearFromAge,
   serviceConflictsWithReceipt,
 } from "./field-validation";
+import { japanCalendarYear } from "./calendar-year";
 import { defaultInput } from "./default-input";
 
 export type HearingGoal = "simultaneous" | "sequence";
@@ -225,9 +227,24 @@ export function hearingDraft(input: SimulationInput): HearingDraft {
   };
 }
 
+/** 期間の入力が不正だと判定できない。質問画面で直せるよう、例外にせず受取済みでないとみなす。 */
+function isReceived(dc: BenefitInput, currentYear: number, birth: SimulationInput["birthYearMonth"]): boolean {
+  try {
+    return dcAlreadyReceived(dc, currentYear, birth);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 受取済みの DC は、受取年を過ぎた年のままにする限り探索しない。
+ * 同時受取で結果まで進んだ後に先後の比較を選んだときは、探索する。
+ * 同じ質問の中で同時受取を押して戻しただけなら、取り消しとみなして受取済みを保つ。
+ */
 export function inputFromAnswers(
   answers: HearingAnswers,
   previous: SimulationInput = defaultInput,
+  currentYear: number = japanCalendarYear(),
 ): SimulationInput {
   const birth = { year: answers.birthYear, month: answers.birthMonth };
   const previousBenefits = previous.benefits;
@@ -246,7 +263,7 @@ export function inputFromAnswers(
         keepsDetailedIntervals(prevCompany, answers.company.serviceYears),
       )
     : undefined;
-  const dc = answers.dc
+  const patchedDc = answers.dc
     ? patchBenefit(
         prevDc,
         {
@@ -255,11 +272,22 @@ export function inputFromAnswers(
           incomeYen: answers.dc.incomeYen,
           serviceYears: Math.max(1, answers.dc.serviceYears),
           receiptYear: yearOfAge(birth, answers.dc.receiptAge),
-          optimizeReceiptYear: answers.goal === "sequence",
+          optimizeReceiptYear: false,
         },
         keepsDetailedIntervals(prevDc, answers.dc.serviceYears),
       )
     : undefined;
+
+  const staysReceived =
+    prevDc !== undefined &&
+    patchedDc !== undefined &&
+    answersFromInput(previous).goal === "sequence" &&
+    isReceived(prevDc, currentYear, previous.birthYearMonth) &&
+    isReceived(patchedDc, currentYear, birth);
+  const dc = patchedDc && {
+    ...patchedDc,
+    optimizeReceiptYear: answers.goal === "sequence" && !staysReceived,
+  };
 
   const kept: BenefitInput[] = [];
   if (company && kindHasSlot(company.kind, answers)) kept.push(company);

@@ -361,6 +361,30 @@ test("contribution end stays at or before the receipt age", async ({ page }) => 
   await expect(page.getByRole("option", { name: "70歳" })).toHaveCount(0);
 });
 
+test("a DC received in a past year stays received after returning to the questions", async ({ page }) => {
+  await startFromInputs(page);
+  const companyAge = page.getByRole("textbox", { name: "受取年齢" }).first();
+  await companyAge.click();
+  await companyAge.fill("65");
+  await page.getByRole("option", { name: "65歳" }).click();
+  const search = page.getByRole("checkbox", { name: /受取年を探索する/ });
+  await search.uncheck();
+  await expect(page.getByText(/^推奨案/)).toHaveCount(0);
+  await page.getByRole("button", { name: "質問に戻る" }).click();
+  for (let step = 0; step < 6; step += 1) {
+    await page.getByRole("button", { name: "次へ" }).click();
+  }
+  const receivedNote = page.getByText(/DC は2025年に受取済みとして扱い/);
+  await expect(receivedNote).toBeVisible();
+  await page.getByRole("button", { name: "同時受取" }).click();
+  await expect(receivedNote).toHaveCount(0);
+  await page.getByRole("button", { name: "先後の比較" }).click();
+  await expect(receivedNote).toBeVisible();
+  await page.getByRole("button", { name: "結果を見る" }).click();
+  await expect(search).not.toBeChecked();
+  await expect(page.getByText(/^推奨案/)).toHaveCount(0);
+});
+
 test("simultaneous receipt shows the shared age before the result", async ({ page }) => {
   await page.goto("/");
   await openCompanyDetails(page);

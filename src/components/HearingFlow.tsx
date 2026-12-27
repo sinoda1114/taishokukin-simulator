@@ -135,6 +135,15 @@ export function HearingFlow({
   const sharedYear =
     birthYear !== null && sharedAge.ok ? receiptYearFromAge(birthYear, sharedAge.value) : null;
 
+  const receivedDcYear = useMemo(() => {
+    const parsed = parseDraft({ ...draft, goal: "sequence" }, initial.benefits);
+    if (!parsed.ok) return null;
+    const dc = inputFromAnswers(parsed.value, initial, calendarYear).benefits.find(
+      (benefit) => benefit.kind === "dc",
+    );
+    return dc && !dc.optimizeReceiptYear ? dc.receiptYear : null;
+  }, [calendarYear, draft, initial]);
+
   function validateCurrentStep(): boolean {
     const parsed = parseDraft(draft, initial.benefits);
     if (parsed.ok) {
@@ -159,7 +168,7 @@ export function HearingFlow({
         setStep(hearingStepForErrors(draft, parsed.errors));
         return;
       }
-      onComplete(inputFromAnswers(parsed.value, initial));
+      onComplete(inputFromAnswers(parsed.value, initial, calendarYear));
       return;
     }
     if (!validateCurrentStep()) return;
@@ -394,9 +403,15 @@ export function HearingFlow({
               </Stack>
             ) : null}
             {draft.goal === "sequence" && draft.hasDc && draft.hasCompany ? (
-              <Text size="sm" c="var(--ink-muted)">
-                会社は{draft.companyReceiptAge || "—"}歳、DC は{draft.dcReceiptAge || "—"}歳のまま比べます。DC の年齢は変えません。
-              </Text>
+              receivedDcYear !== null ? (
+                <Text size="sm" c="var(--ink-muted)" lh={1.6}>
+                  DC は{receivedDcYear}年に受取済みとして扱い、ほかの年とは比べません。比べるときは、次の入力画面で「受取年を探索する」を選んでください。
+                </Text>
+              ) : (
+                <Text size="sm" c="var(--ink-muted)">
+                  会社は{draft.companyReceiptAge || "—"}歳、DC は{draft.dcReceiptAge || "—"}歳のまま比べます。DC の年齢は変えません。
+                </Text>
+              )
             ) : null}
           </Stack>
         ) : null}
